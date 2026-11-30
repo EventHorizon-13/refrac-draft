@@ -49,7 +49,7 @@ from refracdraft.geometry.primitives import (
     module_front_outline, module_side_outline, parametric_outline, point_in_outline, rectangle, scale_template,
 )
 from refracdraft.reference.library import ReferenceLibrary, SymbolGeometry
-from refracdraft.rules import CustomAnchor, active_rules, rule_file_path
+from refracdraft.rules import CustomAnchor, active_rules, rule_file_path, welded_remark
 from refracdraft.drawing.welded_anchors import welded_bolt_symbol, welded_side_symbol
 
 
@@ -57,6 +57,10 @@ ANCHOR_SYMBOL_ID = {
     AnchorType.M_SHAPE: "m-shaped",
     AnchorType.DIAMOND: "diamond",
 }
+
+_RULES = active_rules()
+_LABELS = _RULES.labels
+_ANCHORS = _RULES.anchors
 
 INSERT_ANCHOR_TYPES = (AnchorType.SIDE_INSERT, AnchorType.QUICK_INSERT)
 
@@ -283,9 +287,10 @@ def _details(module, board, anchor) -> tuple[str, ...]:
     name = module.custom_structure_label or module.name or module.structure_type.value
     display_name = name if module.module_id in name else f"{name}{module.module_id}"
     material = module.material.strip().removesuffix("材质").strip()
-    lines = [f"1、名称：{display_name}", f"2、材质：{material or '未填写'}"]
+    lines = [_LABELS.name.format(name=display_name), _LABELS.material.format(material=material or _LABELS.missing)]
     if not anchor.exists or anchor.anchor_type == AnchorType.NONE:
-        lines.extend(("3、锚固件：无", "4、锚固件长度：无"))
+        lines.extend((_LABELS.anchor.format(anchor=_LABELS.no_anchor),
+                      _LABELS.anchor_length.format(length=_LABELS.no_anchor)))
     else:
         spec = anchor.thread_spec
         if anchor.diameter_mm:
@@ -297,16 +302,17 @@ def _details(module, board, anchor) -> tuple[str, ...]:
             AnchorType.CUSTOM: anchor.custom_type_label or "自定义",
         }.get(anchor.anchor_type, "")
         length = f"{anchor.length_mm:g}mm" if anchor.length_mm is not None else ""
-        lines.extend((f"3、锚固件：{anchor.material}{anchor_name.removesuffix('锚固件')}{spec}",
-                      f"4、锚固件长度：{length}"))
-    lines.append(f"5、数量：{module.production_quantity} Pcs")
-    lines.append(f"6、容重：{module.density_kg_m3:g} kg/m³" if module.density_kg_m3 else "6、容重：未填写")
-    hose = anchor.hose_spec if anchor.exists else "无胶管"
-    board_text = board.material if board.exists else "无夹板"
-    lines.append(f"7、{hose or '未填写胶管'}，{board_text}")
+        descriptor = f"{anchor.material}{anchor_name.removesuffix('锚固件')}{spec}"
+        lines.extend((_LABELS.anchor.format(anchor=descriptor), _LABELS.anchor_length.format(length=length)))
+    lines.append(_LABELS.quantity.format(quantity=module.production_quantity))
+    density = f"{module.density_kg_m3:g} kg/m³" if module.density_kg_m3 else _LABELS.missing
+    lines.append(_LABELS.density.format(density=density))
+    hose = anchor.hose_spec if anchor.exists else _LABELS.no_hose
+    board_text = board.material if board.exists else _LABELS.no_board
+    lines.append(_LABELS.supplies.format(hose=hose or _LABELS.missing_hose, board=board_text))
     if module.source_note:
-        lines.append(f"8、{module.source_note}")
-    return tuple(lines)
+        lines.append(_LABELS.remark.format(remark=module.source_note))
+    return tuple(filter(None, lines))
 
 
 def _feature_dimensions(spec, width: float) -> tuple[Dimension, Dimension]:
@@ -458,7 +464,8 @@ class DrawingGenerator:
             profiles = {}
             for view, placement in (("board", rule.board), ("front", rule.front), ("side", rule.side)):
                 if placement is not None:
-                    symbol = library.symbol_from_block(placement.block, preserve_arcs=True, origin=placement.origin_mm)
+                    symbol = library.symbol_from_block(placement.block, preserve_arcs=True,
+                                                       origin=placement.origin_mm or "base_point")
                     if not symbol.polylines:
                         raise ValueError(f"图块 {placement.block} 没有可绘制的二维线条")
                     profiles[view] = symbol
@@ -631,7 +638,7 @@ class DrawingGenerator:
                     min_x = min(symbol_xs) if symbol_xs else 0.0
                     max_x = max(symbol_xs) if symbol_xs else 0.0
                     left_edge = (
-                        anchor.embedment_depth_mm or 50.0
+                        anchor.embedment_depth_mm or _ANCHORS.diamond_embedment_mm
                         if anchor.anchor_type == AnchorType.DIAMOND
                         else 0.0
                     )
@@ -889,7 +896,10 @@ class DrawingGenerator:
         if bolt is not None and positions:
             x, y = max(positions, key=lambda point: (point[1], -point[0]))
             shank_y = y + min(exposure / 2, 16.0)
-            leaders = (*leaders, LeaderNote((x, shank_y), f"焊接{anchor.thread_spec}螺栓 外露{exposure:g}", (1.5, 3)))
+            text = welded_remark(anchor.anchor_type, exposure, embedded, anchor.thread_spec, module.module_id,
+                                 leader=True)
+            if text:
+                leaders = (*leaders, LeaderNote((x, shank_y), text, _ANCHORS.weld_leader_offset_mm))
         if bolt is not None and anchor.anchor_type == AnchorType.WELDED_DIAMOND and positions:
             # Place axial sizes between the first bolt and the outer callout,
             # away from the central cutting and chain dimension labels.
@@ -909,7 +919,9 @@ class DrawingGenerator:
                 (dim.line_position for dim in profile_dimensions if dim.orientation == "horizontal"),
                 default=top,
             )
-            chain_offset = max(35.0, cut_dim_top - top + 62) if cut_dim_top > top else 35.0
+            chain_offset = _ANCHORS.positioning_chain_offset_mm
+            if cut_dim_top > top:
+                chain_offset = max(chain_offset, cut_dim_top - top + 62)
             left, right = _anchor_chain_endpoints(
                 anchor_outline, (ordered[0][0], mounts[ordered[0][0]]), (ordered[-1][0], mounts[ordered[-1][0]]),
             )
@@ -950,9 +962,9 @@ class DrawingGenerator:
             )
         board_note = ""
         if not board.exists:
-            board_note = "无夹板"
+            board_note = _LABELS.no_board
         elif not anchor.exists or anchor.anchor_type == AnchorType.NONE or not anchor.count:
-            board_note = "夹板"
+            board_note = _LABELS.plain_board
         # The source board-face blocks already contain their own center marks and end marks.
         # Do not add a second marker at the insertion point (which sits on the board edge).
         board_view = ViewDrawing(
@@ -966,10 +978,10 @@ class DrawingGenerator:
         )
         nominal_plate = (board_outline, *board_holes)
         upper_board_view = _plate_view(
-            "上夹板", upper_profile if upper_profile is not None else nominal_plate, board_outline,
+            _LABELS.top_board, upper_profile if upper_profile is not None else nominal_plate, board_outline,
         ) if draw_upper else None
         lower_board_view = _plate_view(
-            "下夹板", lower_profile if lower_profile is not None else nominal_plate, board_outline,
+            _LABELS.bottom_board, lower_profile if lower_profile is not None else nominal_plate, board_outline,
             openings=tuple(cutouts[len(board_holes):]),
         ) if draw_lower else None
         board_profile = faces.get(CutFace.BOARD)

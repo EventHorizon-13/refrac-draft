@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from functools import cache
 from pathlib import Path
+import re
+from string import Formatter
 import tomllib
 from typing import Annotated, Literal
 
@@ -16,6 +18,23 @@ Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Nonnegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Coordinate = Annotated[float, Field(allow_inf_nan=False)]
 Length = Annotated[int, Field(gt=0)]
+Aci = Annotated[int, Field(ge=1, le=255)]
+
+WELD_FIELDS = {
+    "bolt_length_mm": 1.0, "exposure_mm": 1.0, "embedment_mm": 1.0,
+    "thread": "M10", "anchor_type": "焊接M型", "module_id": "M1",
+}
+
+
+def _validate_template(template: str, fields: dict[str, object]) -> str:
+    for _, name, spec, conversion in Formatter().parse(template):
+        if name is None:
+            continue
+        if name not in fields:
+            raise ValueError(f"未知占位符 {{{name}}}，可用：{', '.join(fields)}")
+        if conversion or (spec and (isinstance(fields[name], str) or not re.fullmatch(r"g|\.[0-9]f", spec))):
+            raise ValueError(f"占位符 {{{name}}} 格式有误，数值可用 :g 或 :.0f 至 :.9f")
+    return template
 
 
 class RuleConfigError(ValueError):
@@ -36,12 +55,17 @@ class Menus(RuleSection):
     m_anchor_lengths_mm: tuple[Length, ...]
     diamond_anchor_lengths_mm: tuple[Length, ...]
     insert_anchor_lengths_mm: tuple[Length, ...]
+    welded_m_anchor_lengths_mm: tuple[Length, ...] | None = None
+    welded_diamond_anchor_lengths_mm: tuple[Length, ...] = ()
+    embedment_depths_mm: tuple[Positive, ...] = ()
+    bolt_exposures_mm: tuple[Positive, ...] = ()
 
     @field_validator("*")
     @classmethod
-    def distinct_options(cls, options):
-        if not options or len(set(options)) != len(options):
-            raise ValueError("选项列表必须非空且不能重复")
+    def distinct_options(cls, options, info):
+        optional = {"welded_m_anchor_lengths_mm", "welded_diamond_anchor_lengths_mm", "embedment_depths_mm", "bolt_exposures_mm"}
+        if (not options and info.field_name not in optional) or (options and len(set(options)) != len(options)):
+            raise ValueError("必选列表必须非空，选项不能重复")
         return options
 
 
@@ -52,6 +76,34 @@ class Defaults(RuleSection):
     thread_spec: Name
     pin_diameter_mm: Positive
     hose_spec: Name
+    length_mm: Positive
+    expansion_length_mm: Positive
+    thickness_mm: Positive
+    density_kg_m3: Positive
+    production_quantity: Length
+    taper_enabled: bool
+    big_head_mm: Positive
+    small_head_mm: Positive
+    taper_type: Literal["正常敲", "侧敲"]
+    board_exists: bool
+    show_upper_board: bool
+    show_lower_board: bool
+    anchor_enabled: bool
+    anchor_type: Name
+    anchor_position_mm: Positive | Literal["均分"]
+    anchor_spacing_mm: Positive
+    anchor_count: Length
+    anchor_length_mm: Positive
+    bolt_exposure_mm: Positive | None = None
+    automatic_fields: tuple[Literal[
+        "structure_type", "board_material", "anchor_material", "hose_spec", "anchor_length_mm", "source_note",
+    ], ...]
+
+    @model_validator(mode="after")
+    def check_taper(self) -> Defaults:
+        if self.big_head_mm <= self.small_head_mm:
+            raise ValueError("big_head_mm 必须大于 small_head_mm")
+        return self
 
 
 class Automatic(RuleSection):
@@ -67,6 +119,10 @@ class Automatic(RuleSection):
     insert_allowance_mm: Nonnegative
     insert_standard_length_below_mm: Positive
     insert_note: str
+    other_front_allowance_mm: Nonnegative
+    other_min_allowance_mm: Nonnegative
+    other_max_allowance_mm: Nonnegative
+    other_default_allowance_mm: Nonnegative
 
     @field_validator("hose_by_thread")
     @classmethod
@@ -75,6 +131,70 @@ class Automatic(RuleSection):
         if len(upper) != len(mapping):
             raise ValueError("螺栓规格重复")
         return upper
+
+    @model_validator(mode="after")
+    def check_allowance(self) -> Automatic:
+        if self.other_min_allowance_mm > self.other_max_allowance_mm:
+            raise ValueError("other_min_allowance_mm 不得大于 other_max_allowance_mm")
+        return self
+
+
+class Remarks(RuleSection):
+    welded_m: str
+    welded_diamond: str
+    welded_m_leader: str
+    welded_diamond_leader: str
+    front_taper: str
+    side_taper: str
+    separator: str
+    by_anchor: dict[Name, str] = Field(default_factory=dict)
+
+    @field_validator("welded_m", "welded_diamond", "welded_m_leader", "welded_diamond_leader")
+    @classmethod
+    def validate_welded_template(cls, value: str) -> str:
+        return _validate_template(value, WELD_FIELDS)
+
+
+class Labels(RuleSection):
+    name: str
+    material: str
+    anchor: str
+    anchor_length: str
+    quantity: str
+    density: str
+    supplies: str
+    remark: str
+    missing: Name
+    no_anchor: Name
+    no_hose: Name
+    missing_hose: Name
+    no_board: Name
+    plain_board: Name
+    top_board: Name
+    bottom_board: Name
+    page_number: str
+    footer_separator: str
+
+    @field_validator("name", "material", "anchor", "anchor_length", "quantity", "density", "supplies", "remark", "page_number")
+    @classmethod
+    def validate_labels(cls, value, info):
+        samples = {
+            "name": {"name": "M1"}, "material": {"material": "1430"},
+            "anchor": {"anchor": "310M型M10φ8"}, "anchor_length": {"length": "230mm"},
+            "quantity": {"quantity": 1}, "density": {"density": "220 kg/m³"},
+            "supplies": {"hose": "32胶管", "board": "9厘夹板"}, "remark": {"remark": "侧敲"},
+            "page_number": {"page": 1, "pages": 2},
+        }
+        return _validate_template(value, samples[info.field_name])
+
+
+class Anchors(RuleSection):
+    m_board_depth_mm: Nonnegative
+    side_insert_board_depth_mm: Nonnegative
+    quick_insert_board_depth_mm: Nonnegative
+    diamond_embedment_mm: Positive
+    positioning_chain_offset_mm: Nonnegative
+    weld_leader_offset_mm: tuple[Coordinate, Coordinate]
 
 
 class Drawing(RuleSection):
@@ -88,6 +208,40 @@ class Drawing(RuleSection):
     min_view_gap_mm: Nonnegative
     detail_view_gap_mm: Nonnegative
     centered_module_max_length_mm: Nonnegative
+    leader_text_mm: Positive
+    view_label_text_mm: Positive
+    large_page_annotation_scale: Positive
+    side_view_gap_mm: Nonnegative
+    panel_inner_margin_mm: Nonnegative
+    panel_min_width_mm: Positive
+    side_detail_gap_mm: Nonnegative
+    side_detail_right_margin_mm: Nonnegative
+    detail_title_gap_mm: Nonnegative
+    detail_width_clearance_mm: Nonnegative
+    dimension_lane_gap_mm: Nonnegative
+    dimension_edge_gap_mm: Nonnegative
+    dimension_text_edge_gap_mm: Nonnegative
+    dimension_text_gap_mm: Nonnegative
+    dimension_extension_offset_mm: Nonnegative
+    dimension_extension_overshoot_mm: Nonnegative
+    dimension_line_aci: Aci
+    dimension_text_aci: Aci
+    leader_aci: Aci
+    layer_mark_aci: Aci
+    insert_anchor_aci: Aci
+    file_label_height_mm: Positive
+    file_label_width_mm: Positive
+    file_label_position_mm: tuple[Nonnegative, Nonnegative]
+    title_block_position_mm: tuple[Nonnegative, Nonnegative]
+    title_block_scale: Positive
+    title_block_fields: dict[Name, str] = Field(default_factory=dict)
+    page_margin_mm: Annotated[float, Field(ge=0, lt=105)]
+    page_gap_mm: Nonnegative
+    title_block_clearance_height_mm: Nonnegative
+    footer_floor_mm: Nonnegative
+    separator_margin_mm: Nonnegative
+    taper_note_aci: Aci
+    taper_note_scale: Positive
     frame_dxf: Name | None = None
 
     @model_validator(mode="after")
@@ -99,7 +253,7 @@ class Drawing(RuleSection):
 
 class AnchorBlock(RuleSection):
     block: Name
-    origin_mm: tuple[Coordinate, Coordinate]
+    origin_mm: tuple[Coordinate, Coordinate] | None = None
 
 
 class CustomAnchor(RuleSection):
@@ -116,6 +270,9 @@ class Rules(RuleSection):
     menus: Menus
     defaults: Defaults
     automatic: Automatic
+    remarks: Remarks
+    labels: Labels
+    anchors: Anchors
     drawing: Drawing
     custom_anchors: tuple[CustomAnchor, ...] = ()
 
@@ -147,6 +304,12 @@ class Rules(RuleSection):
             if name in names:
                 raise ValueError(f"custom_anchors 名称重复或与内置类型冲突：{anchor.name}")
             names.add(name)
+        available = {kind.value for kind in AnchorType if kind != AnchorType.NONE} | {a.name for a in self.custom_anchors}
+        if defaults.anchor_type not in available:
+            raise ValueError(f"defaults.anchor_type 未定义：{defaults.anchor_type}")
+        for name in self.remarks.by_anchor:
+            if name not in available or name in (AnchorType.WELDED_M, AnchorType.WELDED_DIAMOND):
+                raise ValueError(f"remarks.by_anchor 不支持 {name}，焊接锚固件请使用专用模板")
         return self
 
 
@@ -193,3 +356,12 @@ def active_rules() -> Rules:
 
 def rule_file_path(filename: str) -> Path:
     return (application_directory() / filename).resolve()
+
+
+def welded_remark(anchor_type: AnchorType | str, exposure: float, embedment: float,
+                  thread: str, module_id: str, *, leader: bool = False) -> str:
+    remarks = active_rules().remarks
+    field = "welded_diamond" if anchor_type == AnchorType.WELDED_DIAMOND else "welded_m"
+    template = getattr(remarks, f"{field}_leader" if leader else field)
+    return template.format(bolt_length_mm=exposure + embedment, exposure_mm=exposure,
+                           embedment_mm=embedment, thread=thread, anchor_type=str(anchor_type), module_id=module_id)

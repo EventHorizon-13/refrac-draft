@@ -188,7 +188,7 @@ def build_standard_board(
     if show_lower_board is not None:
         data["show_lower_board"] = show_lower_board
     if exists:
-        board_material = material.strip() or "9厘夹板"
+        board_material = material.strip() or f"{active_rules().defaults.board_type.removesuffix('夹板')}夹板"
         data["material"] = board_material
         parsed_thickness = _board_thickness(board_material, data.get("thickness_mm"))
         if parsed_thickness is None:
@@ -254,7 +254,7 @@ def build_standard_anchor(
     embedment = None
     if values.anchor_type == AnchorType.DIAMOND:
         embedment = _positive(
-            50.0 if values.embedment_depth_mm is None else values.embedment_depth_mm,
+            active_rules().anchors.diamond_embedment_mm if values.embedment_depth_mm is None else values.embedment_depth_mm,
             "嵌入深度", module_id,
         )
     elif values.anchor_type == AnchorType.WELDED_DIAMOND and values.embedment_depth_mm is not None:

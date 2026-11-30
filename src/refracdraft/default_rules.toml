@@ -1,64 +1,169 @@
-# 用 UTF-8 编辑。保存后重启程序，重新生成预览即可看到变更。
-schema_version = 1
+# RefracDraft 外部规则。用 UTF-8 编辑 EXE 同目录的 rules.toml，保存后重启。
+# 数组与对照表按整项覆盖，未写的字段使用内置值。带 # 的行是注释或示例。
+schema_version = 1  # 配置文件格式版本，请保持为 1
 
 [menus]
-module_materials = ["1050", "1100", "1150", "1260", "1350", "1400", "1430", "1500", "1600", "铬锆复合"]
-board_types = ["9厘", "8厘", "6厘"]
-anchor_materials = ["201", "304", "309", "310"]
-thread_specs = ["M8", "M10"]
-pin_diameters_mm = [8, 6, 5]
-hose_specs = ["25", "32"]
-m_anchor_lengths_mm = [240, 220, 200, 180, 150, 120]
-diamond_anchor_lengths_mm = [230, 200, 180, 150, 120]
-insert_anchor_lengths_mm = [450, 400, 350, 250]
+module_materials = ["1050", "1100", "1150", "1260", "1350", "1400", "1430", "1500", "1600", "铬锆复合"]  # 模块材质选项
+board_types = ["9厘", "8厘", "6厘"]  # 夹板型号选项，数量前的厘或 mm 用于识别厚度
+anchor_materials = ["201", "304", "309", "310"]  # 锚固件材质选项
+thread_specs = ["M8", "M10"]  # 螺栓螺纹规格选项，与胶管对照表对应
+pin_diameters_mm = [8, 6, 5]  # 插针直径选项，mm
+hose_specs = ["25", "32"]  # 胶管规格选项，界面显示规格，明细自动补「胶管」
+m_anchor_lengths_mm = [240, 220, 200, 180, 150, 120]  # M 形插针长度选项及自动选长依据，mm
+diamond_anchor_lengths_mm = [230, 200, 180, 150, 120]  # 菱形插针长度选项及自动选长依据，mm
+insert_anchor_lengths_mm = [450, 400, 350, 250]  # 旁插、快插的附加长度选项，mm，与 M 形规格并列
+# welded_m_anchor_lengths_mm = [240, 220, 200, 180, 150, 120]  # 焊接 M 形的独立长度选项，省略时跟随 M 形，mm
+welded_diamond_anchor_lengths_mm = []  # 焊接菱形的手填长度预设，mm，空数组表示可直接键入
+embedment_depths_mm = []  # 菱形和焊接菱形的嵌入深度预设，mm，如 [30,50,80]
+bolt_exposures_mm = []  # 焊接锚固件的螺栓外露长度预设，mm，如 [60,80,100]
 
 [defaults]
-module_material = "1430"
-board_type = "9厘"
-anchor_material = "310"
-thread_spec = "M10"
-pin_diameter_mm = 8
-hose_spec = "32"
+length_mm = 300  # 首行及导入留空时的模块长度，mm
+expansion_length_mm = 300  # 普通模块膨胀长度，mm
+thickness_mm = 230  # 模块厚度，mm
+module_material = "1430"  # 默认模块材质，填 menus.module_materials 中的值
+density_kg_m3 = 220  # 默认模块容重，kg/m³
+production_quantity = 1  # 每种模块的生产数量，件
+taper_enabled = false  # 是否默认勾选大小头
+big_head_mm = 289  # 大小头模块的大头，mm
+small_head_mm = 220  # 大小头模块的小头，mm
+taper_type = "正常敲"  # 默认敲型，选「正常敲」或「侧敲」
+board_exists = true  # 是否默认有夹板
+board_type = "9厘"  # 容重未知时的缺省夹板型号，填 menus.board_types 中的值
+show_upper_board = false  # 是否默认单独出上夹板图
+show_lower_board = false  # 是否默认单独出下夹板图
+anchor_enabled = false  # 是否默认勾选锚固件
+anchor_type = "M型"  # 默认锚固件类型，可填内置名称或已配置的自定义锚固件
+anchor_position_mm = "均分"  # 填「均分」或首件中心距模块左端的毫米数，如 100
+anchor_spacing_mm = 300  # 手动定位时默认相邻中心距，mm
+anchor_count = 1  # 每个模块的默认锚固件个数
+anchor_length_mm = 230  # 新行底层长度缺省值，界面显示「自动」时按对照规则选取，mm
+anchor_material = "310"  # 模块材质无法解析时的缺省锚固材质，填 menus.anchor_materials 中的值
+thread_spec = "M10"  # 默认螺栓规格，填 menus.thread_specs 中的值
+pin_diameter_mm = 8  # 默认插针直径，mm，填 menus.pin_diameters_mm 中的值
+hose_spec = "32"  # 螺栓对照表没有匹配时的胶管规格，填 menus.hose_specs 中的值
+# 下方数组为新建首行默认选「自动」的列，其他列使用手填缺省值。各值依次为折叠方式、夹板、锚固材质、胶管、锚固件长度、备注，可删去不想自动联动的项。
+automatic_fields = ["structure_type", "board_material", "anchor_material", "hose_spec", "anchor_length_mm", "source_note"]
+# bolt_exposure_mm = 80  # 默认螺栓外露长度，mm，省略时由用户填写
 
 [automatic]
-half_fold_above_mm = 600
-board_density_at_most_kg_m3 = 192
-board_at_or_below = "8厘"
-board_above = "9厘"
-anchor_grade_at_least = 1430
-anchor_material_at_or_above = "310"
-anchor_material_below = "304"
-hose_by_thread = { M8 = "25", M10 = "32" }
-pin_allowance_mm = 50
-insert_allowance_mm = 50
-insert_standard_length_below_mm = 250
-insert_note = "木板开口60*110 插针隔1层毯子插"
+half_fold_above_mm = 600  # 模块长度大于此值时自动用半折叠，其余自动用折叠，mm
+board_density_at_most_kg_m3 = 192  # 自动选择夹板型号的容重分界值，kg/m³
+board_at_or_below = "8厘"  # 容重小于或等于分界值时的夹板型号
+board_above = "9厘"  # 容重大于分界值时的夹板型号
+anchor_grade_at_least = 1430  # 自动选择锚固材质的模块材质等级分界值
+anchor_material_at_or_above = "310"  # 等级大于或等于分界值时的锚固材质
+anchor_material_below = "304"  # 等级小于分界值时的锚固材质
+hose_by_thread = { M8 = "25", M10 = "32" }  # 螺栓规格到胶管规格的自动对照
+pin_allowance_mm = 50  # M 形、菱形的自动选长上限等于安装处膨胀长度减此值，mm
+insert_allowance_mm = 50  # 旁插、快插的自动计算长度等于安装处膨胀长度减此值，mm
+insert_standard_length_below_mm = 250  # 旁插、快插算出的长度低于此值时，优先取可用的 M 形常用规格，mm
+insert_note = "木板开口60*110 插针隔1层毯子插"  # 旁插、快插共用的默认自动备注
+other_front_allowance_mm = 60  # 焊接 M 形和其他类型在正常敲时按膨胀长度减此值算自动长度，mm
+other_min_allowance_mm = 50  # 焊接 M 形和其他类型在普通／侧敲时查规格的最小预留量，mm
+other_max_allowance_mm = 60  # 同上，查规格的最大预留量，mm
+other_default_allowance_mm = 55  # 同上，没有匹配规格时按膨胀长度减此值算长度，mm
+
+[remarks]
+# 焊接模板可用 {bolt_length_mm} 螺栓总长、{exposure_mm} 外露、{embedment_mm} 嵌入，单位 mm。
+# 文本占位符有 {thread} 螺纹规格、{anchor_type} 锚固件类型、{module_id} 模块编号。
+# 数值 :g 去掉无意义的末尾零，:.1f 显示一位小数。填空字符串可省略对应自动文字。
+welded_m = "螺栓长度{bolt_length_mm:g}mm，外露{exposure_mm:g}mm"  # 焊接 M 形在「备注」选「自动」时生成的内容
+welded_diamond = "螺栓长度{bolt_length_mm:g}mm，外露{exposure_mm:g}mm"  # 焊接菱形在「备注」选「自动」时生成的内容
+welded_m_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接 M 形图上引线的文字
+welded_diamond_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接菱形图上引线的文字
+front_taper = "正常敲"  # 正常敲在自动备注里显示的文字
+side_taper = "侧敲"  # 侧敲在自动备注里显示的文字
+separator = "；"  # 敲型与锚固件自动备注之间的分隔符
+by_anchor = {}  # 按锚固件名称自定义固定备注，例如 { "旁插" = "旁插安装要求", "M型" = "说明" }
+
+[labels]
+name = "1、名称：{name}"  # 加工明细的模块名称行
+material = "2、材质：{material}"  # 加工明细的模块材质行
+anchor = "3、锚固件：{anchor}"  # 加工明细的锚固件材质、形式及规格合并行
+anchor_length = "4、锚固件长度：{length}"  # 加工明细的锚固件长度行，{length} 已含 mm
+quantity = "5、数量：{quantity} Pcs"  # 加工明细的生产数量行
+density = "6、容重：{density}"  # 加工明细的容重行，{density} 已含 kg/m³
+supplies = "7、{hose}，{board}"  # 加工明细的胶管及夹板行
+remark = "8、{remark}"  # 加工明细的备注行，可修改前缀
+missing = "未填写"  # 材质或容重为空时显示
+no_anchor = "无"  # 无锚固件时，锚固件及长度行使用的文字
+no_hose = "无胶管"  # 无锚固件时的胶管描述
+missing_hose = "未填写胶管"  # 有锚固件但胶管规格留空时的描述
+no_board = "无夹板"  # 无夹板时贴在夹板视图及明细上的文字
+plain_board = "夹板"  # 有夹板但无锚固件时，夹板视图使用的文字
+top_board = "上夹板"  # 单独出上夹板图时的视图名称
+bottom_board = "下夹板"  # 单独出下夹板图时的视图名称
+page_number = "第{page}页 共{pages}页"  # 多页图纸的页码模板，可用当前页和总页数
+footer_separator = "  "  # 文件名与页码之间的分隔符
+
+[anchors]
+m_board_depth_mm = 35.4391501542  # M 形夹板面图块定位点到安装上边的距离，mm
+side_insert_board_depth_mm = 30  # 旁插夹板面定位点到安装上边的距离，mm
+quick_insert_board_depth_mm = 30  # 快插夹板面定位点到安装上边的距离，mm
+diamond_embedment_mm = 50  # 普通菱形的缺省嵌入深度，mm
+positioning_chain_offset_mm = 35  # 夹板面锚固件横向尺寸链的基本外移距离，模型 mm
+weld_leader_offset_mm = [1.5, 3]  # 焊接引线文字相对起点的纸面 X、Y 位移，mm
 
 [drawing]
-# 纸面单位为 mm。centered_module_max_length_mm 是模块实际长度。
-dimension_text_mm = 3.2
-dimension_arrow_mm = 1.3
-detail_text_mm = 4.5
-detail_line_spacing = 0.76
-panel_gap_mm = 6
-side_panel_gap_mm = 1.5
-view_gap_mm = 7
-min_view_gap_mm = 4
-detail_view_gap_mm = 2
-centered_module_max_length_mm = 350
-# frame_dxf = "图框.dxf"  # 图框-A4 与 标题栏 块，坐标及版式与内置样图一致
+# 本组长度均为纸面 mm，只有 centered_module_max_length_mm 为模块实际长度。
+dimension_text_mm = 3.2  # 尺寸标注字高
+dimension_arrow_mm = 1.3  # 尺寸箭头大小
+dimension_text_gap_mm = 0.6  # 尺寸文字到尺寸线的间隔
+dimension_extension_offset_mm = 0.9  # 尺寸界线从实体边缘开始前留出的距离
+dimension_extension_overshoot_mm = 0.8  # 尺寸界线伸出尺寸线的距离
+dimension_lane_gap_mm = 5.4  # 同一侧多道尺寸之间的最小道距
+dimension_edge_gap_mm = 1.6  # 尺寸标注排布时与轮廓边缘的间隔
+dimension_text_edge_gap_mm = 4.6  # 尺寸文字排布时需保留的轮廓间隔
+detail_text_mm = 4.5  # 加工明细字高
+detail_line_spacing = 0.76  # 明细行距系数，取值 0.25 至 4
+detail_title_gap_mm = 4  # 明细与底部预留区域的间隔
+detail_view_gap_mm = 2  # 明细与视图之间的最小间隔
+detail_width_clearance_mm = 1.3  # 明细测算宽度时额外保留的空间
+leader_text_mm = 3.2  # 图上引线的字高
+view_label_text_mm = 4  # 视图编号和视图名称的字高
+large_page_annotation_scale = 1.1  # 1:20 页面相对 1:10 的明细、编号和标注文字放大倍数
+panel_gap_mm = 6  # 相邻模块图组的常规间隔
+side_panel_gap_mm = 1.5  # 明细侧排时相邻图组的间隔
+panel_inner_margin_mm = 6.5  # 单个模块图组内部的左右预留
+panel_min_width_mm = 58  # 单个模块图组最小排版宽度
+side_detail_gap_mm = 1.6  # 侧排明细与视图的间隔
+side_detail_right_margin_mm = 0.8  # 侧排明细右侧预留
+view_gap_mm = 7  # 同一模块视图之间的常规间隔
+min_view_gap_mm = 4  # 纸面空间不足时允许缩小到的最小视图间隔
+side_view_gap_mm = 10  # 正面和侧面轮廓之间的基本横向间隔
+centered_module_max_length_mm = 350  # 明细居中的模块长度上限，模块实际 mm
+dimension_line_aci = 4  # 尺寸线和界线颜色，AutoCAD ACI 颜色号 1 至 255
+dimension_text_aci = 3  # 尺寸文字颜色，ACI
+taper_note_aci = 1  # 明细中敲型文字的颜色，ACI
+taper_note_scale = 1.2  # 明细中敲型文字相对普通文字的字高倍数
+leader_aci = 32  # 引线颜色，ACI
+layer_mark_aci = 153  # 无锚固件的膨胀面层纹颜色，ACI
+insert_anchor_aci = 203  # 快插和旁插锚固件颜色，ACI
+file_label_height_mm = 2.4  # 页脚文件名和页码字高
+file_label_width_mm = 154  # 页脚文件名和页码最大宽度
+file_label_position_mm = [9, 19]  # 页脚文字距纸面左下角的 X、Y 位置
+page_margin_mm = 7  # 排版的纸面四边预留，范围 0 至小于 105 mm
+page_gap_mm = 20  # 多页 DXF 在模型空间里展示时，相邻两张纸之间的纸面等效间隔
+footer_floor_mm = 25  # 无标题栏一侧从纸面下边到内容区域的最低保留高度
+separator_margin_mm = 15  # 相邻模块竖向分隔线距上下排版边缘的预留
+title_block_position_mm = [168.7, 6]  # 标题栏插入点距纸面左下角的 X、Y 位置
+title_block_scale = 0.102  # 标题栏 DXF 块插入倍率，图框里的值沿用样图
+title_block_clearance_height_mm = 31  # 标题栏在默认插入倍率下向上预留的高度，会随倍率调整
+title_block_fields = {}  # 固定填写标题栏属性，例如 { "设计" = "张工", "图号" = "RF-01" }，键须与 DXF 属性名一致
+# frame_dxf = "图框.dxf"  # 自定义图框 DXF，须含 图框-A4 和 标题栏，路径相对 EXE 或使用绝对路径
 
-# 自定义锚固件示例。删除前缀 # 后，先把文件名、块名和定位点换成你的 DXF 数据。
+# 自定义锚固件示例。启用时去掉所用行前的 #，将名称与块名改成实际值。
 # [[custom_anchors]]
-# name = "我的锚固件"
-# dxf = "锚固件图库.dxf"  # 省略时用随软件提供的参考 DXF
-# board_depth_mm = 20      # 定位点距实际安装上边的距离，单位 mm
-# [custom_anchors.board]
-# block = "锚固件-夹板面"
-# origin_mm = [10, 20]     # 在块编辑器中读取的 X/Y 坐标，单位 mm
-# [custom_anchors.front]   # 可选
+# name = "我的锚固件"  # 下拉菜单显示名称
+# dxf = "锚固件图库.dxf"  # 图块所在文件，省略则使用内置参考 DXF
+# board_depth_mm = 20  # 夹板面定位点从安装上边向内的距离，mm
+# [custom_anchors.board]  # 夹板面图块，必填
+# block = "锚固件-夹板面"  # DXF 中的真实块名
+# origin_mm = [10, 20]  # 可选，块内 X、Y 坐标，mm，用于覆盖图块自带基点
+# [custom_anchors.front]  # 正面图块，可省略
 # block = "锚固件-正面"
-# origin_mm = [0, 0]
-# [custom_anchors.side]    # 可选
+# origin_mm = [0, 0]  # 同上，省略则用图块自带基点
+# [custom_anchors.side]  # 侧面图块，可省略
 # block = "锚固件-侧面"
-# origin_mm = [0, 0]
+# origin_mm = [0, 0]  # 同上，省略则用图块自带基点

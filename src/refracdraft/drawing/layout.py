@@ -12,34 +12,35 @@ from refracdraft.geometry.primitives import point_in_outline
 from refracdraft.rules import active_rules
 
 
-_DRAWING = active_rules().drawing
+_RULES = active_rules()
+_DRAWING = _RULES.drawing
 VIEW_SCALE = 0.0992
-SIDE_VIEW_GAP_MM = 10.0
+SIDE_VIEW_GAP_MM = _DRAWING.side_view_gap_mm
 VIEW_CLEARANCE_MM = _DRAWING.view_gap_mm
 MIN_VERTICAL_VIEW_CLEARANCE_MM = _DRAWING.min_view_gap_mm
 COMPACT_DETAIL_WIDTH_FACTOR = 0.88
 PAGE_WIDTH_MM = 297.0
 PAGE_HEIGHT_MM = 210.0
-PAGE_STRIDE_MM = 230.0
-PAGE_LEFT_MM = 7.0
-PAGE_CONTENT_WIDTH_MM = 283.0
-PANEL_INNER_MARGIN_MM = 6.5
+PAGE_STRIDE_MM = PAGE_HEIGHT_MM + _DRAWING.page_gap_mm
+PAGE_LEFT_MM = _DRAWING.page_margin_mm
+PAGE_CONTENT_WIDTH_MM = PAGE_WIDTH_MM - 2 * PAGE_LEFT_MM
+PANEL_INNER_MARGIN_MM = _DRAWING.panel_inner_margin_mm
 PANEL_GAP_MM = _DRAWING.panel_gap_mm
-SIDE_DETAIL_GAP_MM = 1.6
-SIDE_DETAIL_RIGHT_MARGIN_MM = 0.8
+SIDE_DETAIL_GAP_MM = _DRAWING.side_detail_gap_mm
+SIDE_DETAIL_RIGHT_MARGIN_MM = _DRAWING.side_detail_right_margin_mm
 SIDE_PANEL_GAP_MM = _DRAWING.side_panel_gap_mm
-PANEL_MIN_WIDTH_MM = 58.0
+PANEL_MIN_WIDTH_MM = _DRAWING.panel_min_width_mm
 CENTERED_MODULE_MAX_LENGTH_MM = _DRAWING.centered_module_max_length_mm
 
 # A 150 mm model-space inset is 15 mm on the 1:10 A4 sheet.
-FRAME_INSET_MM = 7.0
-TITLE_BLOCK_TOP_MM = 37.0
-TITLE_BLOCK_LEFT_MM = 168.7
-LEFT_FOOTER_FLOOR_MM = 25.0
-FILENAME_LABEL_POSITION = (9.0, 19.0)
-FILENAME_LABEL_HEIGHT_MM = 2.4
-FILENAME_LABEL_WIDTH_MM = 154.0
-SEPARATOR_MARGIN_MM = 15.0
+FRAME_INSET_MM = _DRAWING.page_margin_mm
+TITLE_BLOCK_LEFT_MM, _TITLE_BLOCK_BOTTOM_MM = _DRAWING.title_block_position_mm
+TITLE_BLOCK_TOP_MM = _TITLE_BLOCK_BOTTOM_MM + _DRAWING.title_block_clearance_height_mm * (_DRAWING.title_block_scale / 0.102)
+LEFT_FOOTER_FLOOR_MM = _DRAWING.footer_floor_mm
+FILENAME_LABEL_POSITION = _DRAWING.file_label_position_mm
+FILENAME_LABEL_HEIGHT_MM = _DRAWING.file_label_height_mm
+FILENAME_LABEL_WIDTH_MM = _DRAWING.file_label_width_mm
+SEPARATOR_MARGIN_MM = _DRAWING.separator_margin_mm
 SEPARATOR_TOP_MM = PAGE_HEIGHT_MM - FRAME_INSET_MM - SEPARATOR_MARGIN_MM
 SEPARATOR_BOTTOM_MM = TITLE_BLOCK_TOP_MM + SEPARATOR_MARGIN_MM
 
@@ -48,13 +49,13 @@ DIMENSION_TEXT_SIZE_MM = _DRAWING.dimension_text_mm
 DIMENSION_ARROW_SIZE_MM = _DRAWING.dimension_arrow_mm
 DETAIL_LINE_SPACING = _DRAWING.detail_line_spacing
 DETAIL_LINE_HEIGHT_MM = DETAIL_TEXT_SIZE_MM * (5 / 3) * DETAIL_LINE_SPACING
-DETAIL_TITLE_CLEARANCE_MM = 4.0
+DETAIL_TITLE_CLEARANCE_MM = _DRAWING.detail_title_gap_mm
 DETAIL_VIEW_CLEARANCE_MM = _DRAWING.detail_view_gap_mm
-DETAIL_WIDTH_CLEARANCE_MM = 1.3
+DETAIL_WIDTH_CLEARANCE_MM = _DRAWING.detail_width_clearance_mm
 ANNOTATION_CLEARANCE_MM = DIMENSION_TEXT_SIZE_MM + 1.6
-DIMENSION_LANE_GAP_MM = 5.4
-DIMENSION_EDGE_GAP_MM = 1.6
-DIMENSION_TEXT_EDGE_GAP_MM = 4.6
+DIMENSION_LANE_GAP_MM = _DRAWING.dimension_lane_gap_mm
+DIMENSION_EDGE_GAP_MM = _DRAWING.dimension_edge_gap_mm
+DIMENSION_TEXT_EDGE_GAP_MM = _DRAWING.dimension_text_edge_gap_mm
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,10 @@ def sheet_footer_text(document: DrawingDocument, page_number: int) -> str:
     count = len(document.pages)
     if count <= 1:
         return document.filename_label
-    return "  ".join(filter(None, (document.filename_label, f"第{page_number}页 共{count}页")))
+    labels = _RULES.labels
+    return labels.footer_separator.join(filter(None, (
+        document.filename_label, labels.page_number.format(page=page_number, pages=count),
+    )))
 
 
 def page_model_origins(document: DrawingDocument) -> tuple[float, ...]:
@@ -87,11 +91,11 @@ def page_model_origins(document: DrawingDocument) -> tuple[float, ...]:
 
 
 def annotation_factor(denominator: int) -> float:
-    return 1.1 if denominator == 20 else 1.0
+    return _DRAWING.large_page_annotation_scale if denominator == 20 else 1.0
 
 
 def leader_text_height(denominator: int) -> float:
-    return 3.2 * annotation_factor(denominator)
+    return _DRAWING.leader_text_mm * annotation_factor(denominator)
 
 
 def _leader_text_bounds(note: LeaderNote, denominator: int) -> tuple[float, float, float, float]:

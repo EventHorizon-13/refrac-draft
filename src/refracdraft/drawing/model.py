@@ -6,18 +6,22 @@ from dataclasses import dataclass, field
 import re
 
 from refracdraft.geometry.primitives import Polyline
+from refracdraft.rules import active_rules
 
 
-LAYER_MARK_ACI = 153
+_RULES = active_rules()
+LAYER_MARK_ACI = _RULES.drawing.layer_mark_aci
 LAYER_MARK_LINEWEIGHT = 18
-LEADER_ACI = 32
-INSERT_ANCHOR_ACI = 203
-TAPER_LABEL_PATTERN = re.compile(r"正常敲|正敲|侧敲")
-TAPER_LABEL_SCALE = 1.2
+LEADER_ACI = _RULES.drawing.leader_aci
+INSERT_ANCHOR_ACI = _RULES.drawing.insert_anchor_aci
+_TAPER_TEXT = {text for text in ("正常敲", "正敲", "侧敲", _RULES.remarks.front_taper, _RULES.remarks.side_taper) if text}
+TAPER_LABEL_PATTERN = re.compile("|".join(map(re.escape, sorted(_TAPER_TEXT, key=lambda text: (-len(text), text)))))
+_REMARK_PREFIX = _RULES.labels.remark.partition("{remark}")[0]
+TAPER_LABEL_SCALE = _RULES.drawing.taper_note_scale
 
 
 def taper_remark_labels(line: str) -> tuple[re.Match[str], ...]:
-    return tuple(TAPER_LABEL_PATTERN.finditer(line)) if line.startswith("8、") else ()
+    return tuple(TAPER_LABEL_PATTERN.finditer(line)) if _RULES.labels.remark and line.startswith(_REMARK_PREFIX) else ()
 
 
 def linetype_role(value: str | None) -> str:

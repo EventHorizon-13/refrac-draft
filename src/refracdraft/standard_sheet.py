@@ -6,10 +6,10 @@ from math import isclose, isfinite
 
 from refracdraft.domain.models import (
     AnchorParameters, AnchorSpacing, AnchorType, BoardFaceProfile, BoardParameters, GeometryType, LayoutMode,
-    ModuleParameters, StructureType, DIAMOND_ANCHOR_TYPES, WELDED_ANCHOR_TYPES, format_bolt_remark,
+    ModuleParameters, StructureType, DIAMOND_ANCHOR_TYPES, WELDED_ANCHOR_TYPES,
 )
 from refracdraft.geometry.primitives import anchor_spacing_span, board_anchor_top_offset, equal_segment_layout
-from refracdraft.rules import Menus, active_rules, default_rules
+from refracdraft.rules import Menus, active_rules, default_rules, welded_remark
 from refracdraft.standard import (
     StandardAnchorValues, StandardModuleValues, build_standard_anchor, build_standard_board,
     build_standard_module, standard_anchor_values, standard_module_values,
@@ -20,6 +20,7 @@ _RULES = active_rules()
 _MENUS = _RULES.menus
 _DEFAULTS = _RULES.defaults
 _AUTOMATIC = _RULES.automatic
+_REMARKS = _RULES.remarks
 MODULE_MATERIALS = _MENUS.module_materials
 BOARD_TYPES = _MENUS.board_types
 ANCHOR_MATERIALS = _MENUS.anchor_materials
@@ -36,6 +37,7 @@ STANDARD_LINK_VERSION = 2
 TAPER_LABEL_VERSION = 2
 TAPER_LABELS = {GeometryType.FRONT_TAPER: "正常敲", GeometryType.SIDE_TAPER: "侧敲"}
 AUTOMATIC_FIELDS = ("structure_type", "board_material", "anchor_material", "hose_spec", "anchor_length_mm", "source_note")
+DEFAULT_AUTOMATIC_FIELDS = _DEFAULTS.automatic_fields
 EMPTY_SELECTS_AUTOMATIC = ("structure_type", "board_material", "hose_spec")
 OPTIONAL_ANCHOR_FIELDS = ("anchor_length_mm", "anchor_material", "thread_spec", "pin_diameter_mm")
 EXCEL_KEEP_EMPTY = "留空"
@@ -117,40 +119,41 @@ COLUMN_SPECS = (
     ColumnSpec("thread_spec", "螺栓", "combo", THREAD_SPECS, 60, "anchor"),
     ColumnSpec("pin_diameter_mm", "插针", "number", PIN_DIAMETERS, 54, "anchor"),
     ColumnSpec("hose_spec", "胶管", "combo", HOSE_SPECS, 54, "anchor"),
-    ColumnSpec("embedment_depth_mm", "嵌入深度", "number", (), 62, "anchor"),
-    ColumnSpec("bolt_exposure_mm", "螺栓外露长度", "number", (), 96, "anchor"),
+    ColumnSpec("embedment_depth_mm", "嵌入深度", "number", tuple(f"{v:g}" for v in _MENUS.embedment_depths_mm), 62, "anchor"),
+    ColumnSpec("bolt_exposure_mm", "螺栓外露长度", "number", tuple(f"{v:g}" for v in _MENUS.bolt_exposures_mm), 96, "anchor"),
     ColumnSpec("source_note", "备注", options=(AUTOMATIC,), width=228, group="footer"),
 )
 DEFAULT_ROW = {
     "module_id": "M1",
-    "length_mm": "300",
-    "expansion_length_mm": "300",
-    "thickness_mm": "230",
+    "length_mm": f"{_DEFAULTS.length_mm:g}",
+    "expansion_length_mm": f"{_DEFAULTS.expansion_length_mm:g}",
+    "thickness_mm": f"{_DEFAULTS.thickness_mm:g}",
     "structure_type": "折叠",
     "material": _DEFAULTS.module_material,
-    "density_kg_m3": "220",
-    "production_quantity": "1",
-    "taper_enabled": False,
-    "big_head_mm": "289",
-    "small_head_mm": "220",
-    "taper_type": TAPER_LABELS[GeometryType.FRONT_TAPER],
-    "board_exists": True,
+    "density_kg_m3": f"{_DEFAULTS.density_kg_m3:g}",
+    "production_quantity": str(_DEFAULTS.production_quantity),
+    "taper_enabled": _DEFAULTS.taper_enabled,
+    "big_head_mm": f"{_DEFAULTS.big_head_mm:g}",
+    "small_head_mm": f"{_DEFAULTS.small_head_mm:g}",
+    "taper_type": _DEFAULTS.taper_type,
+    "board_exists": _DEFAULTS.board_exists,
     "board_material": _DEFAULTS.board_type,
-    "show_upper_board": False,
-    "show_lower_board": False,
-    "anchor_enabled": False,
-    "anchor_position_mm": EQUAL_SEGMENTS,
-    "anchor_spacing_mm": "300",
-    "anchor_count": "1",
-    "anchor_type": "M型",
-    "anchor_length_mm": "230",
+    "show_upper_board": _DEFAULTS.show_upper_board,
+    "show_lower_board": _DEFAULTS.show_lower_board,
+    "anchor_enabled": _DEFAULTS.anchor_enabled,
+    "anchor_position_mm": (_DEFAULTS.anchor_position_mm if isinstance(_DEFAULTS.anchor_position_mm, str)
+                           else f"{_DEFAULTS.anchor_position_mm:g}"),
+    "anchor_spacing_mm": f"{_DEFAULTS.anchor_spacing_mm:g}",
+    "anchor_count": str(_DEFAULTS.anchor_count),
+    "anchor_type": _DEFAULTS.anchor_type,
+    "anchor_length_mm": f"{_DEFAULTS.anchor_length_mm:g}",
     "anchor_material": _DEFAULTS.anchor_material,
     "thread_spec": _DEFAULTS.thread_spec,
     "pin_diameter_mm": f"{_DEFAULTS.pin_diameter_mm:g}",
     "hose_spec": _DEFAULTS.hose_spec,
-    "embedment_depth_mm": "50",
-    "bolt_exposure_mm": "",
-    "source_note": AUTOMATIC,
+    "embedment_depth_mm": f"{_RULES.anchors.diamond_embedment_mm:g}",
+    "bolt_exposure_mm": f"{_DEFAULTS.bolt_exposure_mm:g}" if _DEFAULTS.bolt_exposure_mm is not None else "",
+    "source_note": AUTOMATIC if "source_note" in DEFAULT_AUTOMATIC_FIELDS else "",
 }
 
 
@@ -220,7 +223,10 @@ def automatic_fields(values: dict[str, str | bool]) -> list[str]:
 
 
 def _insert_anchor_note(values: dict[str, str | bool]) -> str:
-    return _AUTOMATIC.insert_note if values["anchor_enabled"] and values["anchor_type"] in INSERT_ANCHOR_LABELS else ""
+    anchor_type = str(values["anchor_type"])
+    if values["anchor_enabled"] and anchor_type in INSERT_ANCHOR_LABELS:
+        return _REMARKS.by_anchor.get(anchor_type, _AUTOMATIC.insert_note)
+    return ""
 
 
 def legacy_source_note(values: dict[str, str | bool]) -> str:
@@ -251,10 +257,14 @@ def legacy_automatic_fields(values: dict[str, str | bool]) -> list[str]:
 def anchor_length_options(anchor_type: str, *, menus: Menus = _MENUS) -> tuple[str, ...]:
     if anchor_type in INSERT_ANCHOR_LABELS:
         return tuple(map(str, dict.fromkeys((*menus.insert_anchor_lengths_mm, *menus.m_anchor_lengths_mm))))
+    if anchor_type == AnchorType.WELDED_M and menus.welded_m_anchor_lengths_mm is not None:
+        return tuple(map(str, menus.welded_m_anchor_lengths_mm))
     if anchor_type in (AnchorType.M_SHAPE, AnchorType.WELDED_M):
         return tuple(map(str, menus.m_anchor_lengths_mm))
     if anchor_type == AnchorType.DIAMOND.value:
         return tuple(map(str, menus.diamond_anchor_lengths_mm))
+    if anchor_type == AnchorType.WELDED_DIAMOND:
+        return tuple(map(str, menus.welded_diamond_anchor_lengths_mm))
     return ()
 
 
@@ -267,12 +277,16 @@ def _input_number(value: str | bool) -> float | None:
 
 
 def _anchor_remark(values: dict[str, str | bool]) -> str:
-    anchor_type = values["anchor_type"]
-    if not values["anchor_enabled"] or anchor_type not in WELDED_ANCHOR_TYPES:
-        return _insert_anchor_note(values)
+    anchor_type = str(values["anchor_type"])
+    if not values["anchor_enabled"]:
+        return ""
+    if anchor_type not in WELDED_ANCHOR_TYPES:
+        return _REMARKS.by_anchor.get(anchor_type, _insert_anchor_note(values))
     exposure = _input_number(values["bolt_exposure_mm"])
     depth = _input_number(values["embedment_depth_mm"]) if anchor_type == AnchorType.WELDED_DIAMOND else 0.0
-    return format_bolt_remark(exposure + depth, exposure) if exposure is not None and depth is not None else ""
+    if exposure is None or depth is None:
+        return ""
+    return welded_remark(anchor_type, exposure, depth, str(values["thread_spec"]), str(values["module_id"]).strip())
 
 
 def equal_segment_values(values: dict[str, str | bool]) -> tuple[float, float] | None:
@@ -343,11 +357,12 @@ def _automatic_anchor_length(values: dict[str, str | bool], length: float | None
         if target < _AUTOMATIC.insert_standard_length_below_mm:
             target = max((size for size in _MENUS.m_anchor_lengths_mm if size <= target), default=target)
     elif front_taper:
-        target = round(height - 60, 2)
+        target = round(height - _AUTOMATIC.other_front_allowance_mm, 2)
     else:
         sizes = map(int, anchor_length_options(anchor_type))
-        target = next((size for size in sizes if height - 60 <= size <= height - 50),
-                      round(height - 55, 2))
+        target = next((size for size in sizes if height - _AUTOMATIC.other_max_allowance_mm <= size
+                       <= height - _AUTOMATIC.other_min_allowance_mm),
+                      round(height - _AUTOMATIC.other_default_allowance_mm, 2))
     return f"{target:g}" if target > 0 else ""
 
 
@@ -377,8 +392,9 @@ def resolve_automatic_values(
             if grade is not None else defaults["anchor_material"]
         ),
         "hose_spec": _AUTOMATIC.hose_by_thread.get(thread, defaults["hose_spec"]),
-        "source_note": "；".join(filter(None, (
-            standard_taper_label(str(values["taper_type"])) if values["taper_enabled"] else "",
+        "source_note": _REMARKS.separator.join(filter(None, (
+            (_REMARKS.side_taper if values["taper_type"] == GeometryType.SIDE_TAPER else _REMARKS.front_taper)
+            if values["taper_enabled"] else "",
             _anchor_remark(values),
         ))),
     }
@@ -414,8 +430,8 @@ def row_values_from_models(
         "material": _without_suffix(module_values.material, "材质", "板材"),
         "production_quantity": str(module_values.production_quantity),
         "taper_enabled": module_values.taper_enabled,
-        "big_head_mm": f"{module_values.big_head_mm:g}" if module_values.big_head_mm is not None else "289",
-        "small_head_mm": f"{module_values.small_head_mm:g}" if module_values.small_head_mm is not None else "220",
+        "big_head_mm": f"{module_values.big_head_mm:g}" if module_values.big_head_mm is not None else DEFAULT_ROW["big_head_mm"],
+        "small_head_mm": f"{module_values.small_head_mm:g}" if module_values.small_head_mm is not None else DEFAULT_ROW["small_head_mm"],
         "taper_type": TAPER_LABELS[module_values.taper_type],
         "board_exists": module_values.board_exists,
         "board_material": _without_suffix(module_values.board_material, "夹板"),
@@ -444,7 +460,7 @@ def row_values_from_models(
         "embedment_depth_mm": (
             f"{anchor_values.embedment_depth_mm:g}"
             if anchor_values.embedment_depth_mm is not None
-            else "" if anchor_values.anchor_type == AnchorType.WELDED_DIAMOND else "50"
+            else "" if anchor_values.anchor_type == AnchorType.WELDED_DIAMOND else DEFAULT_ROW["embedment_depth_mm"]
         ),
         "bolt_exposure_mm": (f"{anchor_values.bolt_exposure_mm:g}"
                              if anchor_values.bolt_exposure_mm is not None else ""),

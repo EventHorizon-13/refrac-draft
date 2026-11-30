@@ -35,10 +35,6 @@ DIAMOND_ANCHOR_TYPES = frozenset({AnchorType.DIAMOND, AnchorType.WELDED_DIAMOND}
 WELDED_ANCHOR_TYPES = frozenset({AnchorType.WELDED_M, AnchorType.WELDED_DIAMOND})
 
 
-def format_bolt_remark(length_mm: float, exposure_mm: float) -> str:
-    return f"螺栓长度{length_mm:g}mm，外露{exposure_mm:g}mm"
-
-
 class LayoutMode(StrEnum):
     EXPLICIT = "指定坐标"
     EQUAL = "均布"
@@ -321,7 +317,9 @@ class AnchorParameters(BaseModel):
         if not self.exists or self.anchor_type == AnchorType.NONE:
             return self
         if self.anchor_type == AnchorType.DIAMOND and self.embedment_depth_mm is None:
-            self.embedment_depth_mm = 50.0
+            from refracdraft.rules import active_rules
+
+            self.embedment_depth_mm = active_rules().anchors.diamond_embedment_mm
         if self.layout_mode == LayoutMode.EXPLICIT and self.count and len(self.positions) != self.count:
             raise ValueError("指定坐标模式下，锚固件数量必须与坐标数量一致")
         if self.layout_mode == LayoutMode.FIXED_SPACING:

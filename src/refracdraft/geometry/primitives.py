@@ -9,21 +9,19 @@ from ezdxf.math import ConstructionArc, bulge_to_arc
 from refracdraft.domain.models import (
     AnchorSpacing, AnchorType, GeometryType, ModuleParameters, OutlineKind, OutlineSpec, Point2D,
 )
-
-
-BOARD_ANCHOR_TOP_OFFSETS = {
-    # The 60 mm insert-anchor symbol starts at the board's top edge.
-    AnchorType.SIDE_INSERT: 30.0,
-    AnchorType.QUICK_INSERT: 30.0,
-    AnchorType.WELDED_M: 0.0,
-    AnchorType.WELDED_DIAMOND: 0.0,
-}
+from refracdraft.rules import active_rules
 
 
 def board_anchor_top_offset(anchor_type: AnchorType, embedment_depth_mm: float | None = None) -> float:
+    rules = active_rules().anchors
     if anchor_type == AnchorType.DIAMOND:
-        return embedment_depth_mm if embedment_depth_mm is not None else 50.0
-    return BOARD_ANCHOR_TOP_OFFSETS.get(anchor_type, 35.4391501542)
+        return embedment_depth_mm if embedment_depth_mm is not None else rules.diamond_embedment_mm
+    return {
+        AnchorType.SIDE_INSERT: rules.side_insert_board_depth_mm,
+        AnchorType.QUICK_INSERT: rules.quick_insert_board_depth_mm,
+        AnchorType.WELDED_M: 0.0,
+        AnchorType.WELDED_DIAMOND: 0.0,
+    }.get(anchor_type, rules.m_board_depth_mm)
 
 
 def anchor_spacing_span(spacing: AnchorSpacing, count: int) -> float:

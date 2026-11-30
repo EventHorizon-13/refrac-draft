@@ -90,7 +90,7 @@ from refracdraft.resources import application_directory
 from refracdraft.reference.library import ReferenceLibrary
 from refracdraft.standard import ensure_standard_project
 from refracdraft.standard_sheet import (
-    AUTOMATIC, AUTOMATIC_FIELDS, COLUMN_SPECS, DEFAULT_ROW, EMPTY_SELECTS_AUTOMATIC, EQUAL_SEGMENTS,
+    AUTOMATIC, AUTOMATIC_FIELDS, COLUMN_SPECS, DEFAULT_AUTOMATIC_FIELDS, DEFAULT_ROW, EMPTY_SELECTS_AUTOMATIC, EQUAL_SEGMENTS,
     OPTIONAL_ANCHOR_FIELDS, STANDARD_LINK_VERSION, anchor_length_options, automatic_fields, build_standard_row,
     equal_segment_values, legacy_automatic_fields, legacy_source_note, resolve_automatic_values,
     row_values_from_models, standard_board_face_bounds, standard_taper_geometry, standard_taper_label,
@@ -1566,7 +1566,7 @@ class StandardWindow(MainWindow):
             base = RowBase(profile=previous.profile, automatic_fallback=previous.automatic_fallback)
         else:
             values = dict(DEFAULT_ROW)
-            values.update(dict.fromkeys(AUTOMATIC_FIELDS, AUTOMATIC))
+            values.update(dict.fromkeys(DEFAULT_AUTOMATIC_FIELDS, AUTOMATIC))
             base = RowBase()
 
         row = table.rowCount()

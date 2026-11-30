@@ -41,11 +41,12 @@ from refracdraft.drawing.model import (
 )
 
 
+_DRAWING = active_rules().drawing
 LAYER_COLORS = {
     "OUTLINE": 7,
     "LAYER_MARKS": LAYER_MARK_ACI,
     "LEADERS": LEADER_ACI,
-    "DIMENSIONS": 4,
+    "DIMENSIONS": _DRAWING.dimension_line_aci,
     "HIDDEN": 7,
     "ANCHORS": 5,
     "CENTER": 1,
@@ -56,12 +57,12 @@ LAYER_COLORS = {
 TEXT_STYLE = "大字体"
 MODEL_SCALE = 10.0
 DETAIL_TEXT_HEIGHT = DETAIL_TEXT_SIZE_MM * MODEL_SCALE
-VALUE_TEXT_HEIGHT = 40.0
+VALUE_TEXT_HEIGHT = _DRAWING.view_label_text_mm * MODEL_SCALE
 DIMENSION_OVERRIDE = {
     "dimtxsty": TEXT_STYLE,
-    "dimclrd": 4,
-    "dimclre": 4,
-    "dimclrt": 3,
+    "dimclrd": _DRAWING.dimension_line_aci,
+    "dimclre": _DRAWING.dimension_line_aci,
+    "dimclrt": _DRAWING.dimension_text_aci,
     "dimtad": 1,
     "dimjust": 0,
     "dimtih": 0,
@@ -88,7 +89,7 @@ def _detail_mtext(
         end = 0
         for label in taper_remark_labels(line):
             parts.append(_escape_mtext(line[end:label.start()]))
-            parts.append(rf"{{\C1;\H{TAPER_LABEL_SCALE:g}x;{label.group()}}}")
+            parts.append(rf"{{\C{_DRAWING.taper_note_aci};\H{TAPER_LABEL_SCALE:g}x;{label.group()}}}")
             end = label.end()
         parts.append(_escape_mtext(line[end:]))
         paragraph = "".join(parts)
@@ -126,9 +127,9 @@ def _ensure_dimension_style(doc, source=None, denominator: int = 10) -> None:
     scale = attributes["dimscale"] or 1
     attributes["dimtxt"] = DIMENSION_TEXT_SIZE_MM * annotation_factor(denominator) * denominator / scale
     attributes["dimasz"] = DIMENSION_ARROW_SIZE_MM * denominator / scale
-    attributes["dimgap"] = 0.6 * denominator / scale
-    attributes["dimexo"] = 0.9 * denominator / scale
-    attributes["dimexe"] = 0.8 * denominator / scale
+    attributes["dimgap"] = _DRAWING.dimension_text_gap_mm * denominator / scale
+    attributes["dimexo"] = _DRAWING.dimension_extension_offset_mm * denominator / scale
+    attributes["dimexe"] = _DRAWING.dimension_extension_overshoot_mm * denominator / scale
     if name in doc.dimstyles:
         style = doc.dimstyles.get(name)
         for key, value in attributes.items():
@@ -345,14 +346,15 @@ def build_dxf_document(
                 "FRAME",
             )
         if "标题栏" in doc.blocks:
+            title_scale = _DRAWING.title_block_scale * denominator
             title = msp.add_blockref(
                 "标题栏",
-                (TITLE_BLOCK_LEFT_MM * denominator, page_y + 6.0 * denominator),
-                dxfattribs={"xscale": 0.102 * denominator, "yscale": 0.102 * denominator, "zscale": 0.102 * denominator},
+                (TITLE_BLOCK_LEFT_MM * denominator, page_y + _DRAWING.title_block_position_mm[1] * denominator),
+                dxfattribs={"xscale": title_scale, "yscale": title_scale, "zscale": title_scale},
             )
             title.add_auto_attribs({"图名": document.project_name, "图号": "", "批准": "", "审定": "",
                                     "项目经理": "", "校核": "", "设计": "", "制图": "",
-                                    "订单编号": "", "项目单位": "", "图纸": "A4"})
+                                    "订单编号": "", "项目单位": "", "图纸": "A4", **_DRAWING.title_block_fields})
         footer_label = sheet_footer_text(document, page.page_number)
         if footer_label:
             x, y = FILENAME_LABEL_POSITION

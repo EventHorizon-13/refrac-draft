@@ -5,6 +5,7 @@ from functools import cached_property
 import json
 from math import copysign, hypot, isclose, radians, tan
 from pathlib import Path
+from typing import Literal
 
 import ezdxf
 from ezdxf.disassemble import recursive_decompose
@@ -207,12 +208,13 @@ class ReferenceLibrary:
 
     def symbol_from_block(
         self, block_name: str, *, preserve_arcs: bool = False, rotate_left: bool = False,
-        origin: tuple[float, float] | None = None,
+        origin: tuple[float, float] | Literal["base_point"] | None = None,
     ) -> SymbolGeometry:
         """Extract editable linework relative to a supplied point or the bounds center."""
         if block_name not in self.doc.blocks:
             raise KeyError(f"参考 DXF 中不存在图块: {block_name}")
-        entities = list(recursive_decompose(self.doc.blocks[block_name]))
+        block = self.doc.blocks[block_name]
+        entities = list(recursive_decompose(block))
         polylines: list[Polyline] = []
         colors: list[int] = []
         lineweights: list[int] = []
@@ -239,7 +241,10 @@ class ReferenceLibrary:
                 continue
         if not polylines:
             return SymbolGeometry(())
-        if origin is None:
+        if origin == "base_point":
+            base = block.block.dxf.base_point
+            origin = (base.x, base.y)
+        elif origin is None:
             xs = [p[0] for line in polylines for p in line.points]
             ys = [p[1] for line in polylines for p in line.points]
             origin = ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
