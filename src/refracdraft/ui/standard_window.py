@@ -284,7 +284,8 @@ class ParameterDelegate(QStyledItemDelegate):
             return None
         editor = QLineEdit(parent)
         editor.setAlignment(NOTE_ALIGNMENT if spec.key == "source_note" else Qt.AlignmentFlag.AlignCenter)
-        editor.setMaxLength(180)
+        if spec.key != "anchor_spacing_mm":
+            editor.setMaxLength(180)
         editor.setAutoFillBackground(True)
         editor.setStyleSheet(
             "QLineEdit { background: palette(base); color: palette(text);"
@@ -1731,7 +1732,10 @@ class StandardWindow(MainWindow):
                 for item, value in zip((position_item, spacing_item), layout or (None, None)):
                     item.setData(AUTOMATIC_PREVIEW_ROLE, f"{value:g}" if value is not None else None)
                 position_item.setToolTip("首个锚固件在第一等份的中心" if equal else "")
-                spacing_item.setToolTip("均分间距 = 模块长度 ÷ 锚固件数量" if equal else "")
+                spacing_item.setToolTip(
+                    "均分间距 = 模块长度 ÷ 锚固件数量" if equal else
+                    "单值用于所有相邻锚固件，或按 1→2、2→3… 输入逗号分隔的间距，例如 300,350,600。"
+                )
                 suggestions = resolve_automatic_values(values, self._row_bases[row].automatic_fallback)
                 for key in AUTOMATIC_FIELDS:
                     item = table.item(row, COLUMN_INDEX[key])

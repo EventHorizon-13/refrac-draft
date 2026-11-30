@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import accumulate
+
 from ezdxf.math import Vec2
 
 from refracdraft.domain.models import (
@@ -41,8 +43,8 @@ from refracdraft.drawing.layout import (
     view_placement,
 )
 from refracdraft.geometry.primitives import (
-    Polyline, board_anchor_top_offset, equal_anchor_positions, equal_segment_layout, module_front_outline, module_side_outline,
-    parametric_outline, point_in_outline, rectangle, scale_template,
+    Polyline, anchor_spacing_span, board_anchor_top_offset, equal_anchor_positions, equal_segment_layout,
+    module_front_outline, module_side_outline, parametric_outline, point_in_outline, rectangle, scale_template,
 )
 from refracdraft.reference.library import ReferenceLibrary, SymbolGeometry
 from refracdraft.drawing.welded_anchors import welded_bolt_symbol, welded_side_symbol
@@ -66,10 +68,11 @@ def _anchor_x_positions(anchor: AnchorParameters, width: float) -> list[float]:
         start, spacing = equal_segment_layout(width, anchor.count)
         return [start + i * spacing for i in range(anchor.count)]
     spacing = anchor.spacing_mm or 0.0
-    group_width = spacing * max(0, anchor.count - 1)
     start = anchor.edge_offset_mm
-    if start + group_width > width:
-        raise ValueError("锚固件端部留边与固定间距超出夹板面宽度")
+    if start + anchor_spacing_span(spacing, anchor.count) > width:
+        raise ValueError("锚固件端部留边与间距超出夹板面宽度")
+    if isinstance(spacing, tuple):
+        return [start + offset for offset in accumulate(spacing, initial=0.0)]
     return [start + i * spacing for i in range(anchor.count)]
 
 

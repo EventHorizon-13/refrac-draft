@@ -6,6 +6,7 @@ import re
 
 from refracdraft.domain.models import (
     AnchorParameters,
+    AnchorSpacing,
     DIAMOND_ANCHOR_TYPES,
     WELDED_ANCHOR_TYPES,
     AnchorType,
@@ -18,7 +19,7 @@ from refracdraft.domain.models import (
     StructureType,
 )
 from refracdraft.drawing.board_profiles import build_board_profile, profiles_by_face
-from refracdraft.geometry.primitives import equal_segment_layout
+from refracdraft.geometry.primitives import anchor_spacing_span, equal_segment_layout
 
 
 @dataclass(frozen=True)
@@ -46,7 +47,7 @@ class StandardModuleValues:
 class StandardAnchorValues:
     enabled: bool = False
     position_mm: float | None = 150.0
-    spacing_mm: float | None = 300.0
+    spacing_mm: AnchorSpacing | None = 300.0
     count: int = 1
     anchor_type: AnchorType = AnchorType.M_SHAPE
     embedment_depth_mm: float | None = None
@@ -244,8 +245,13 @@ def build_standard_anchor(
         position, spacing = equal_segment_layout(module_length_mm, count)
     else:
         position = _positive(values.position_mm, "锚固件位置", module_id)
-        spacing = _positive(values.spacing_mm, "锚固件间距", module_id)
-        if position + spacing * (count - 1) > module_length_mm:
+        spacing = values.spacing_mm
+        if isinstance(spacing, tuple):
+            if len(spacing) != count - 1:
+                raise ValueError(f"{module_id}: {count} 个锚固件需要 {count - 1} 段间距")
+        else:
+            spacing = _positive(spacing, "锚固件间距", module_id)
+        if position + anchor_spacing_span(spacing, count) > module_length_mm:
             raise ValueError(f"{module_id}: 锚固件位置与间距超出模块长度")
     embedment = None
     if values.anchor_type == AnchorType.DIAMOND:
@@ -317,8 +323,10 @@ def standard_anchor_values(anchor: AnchorParameters) -> StandardAnchorValues:
     if anchor.layout_mode == LayoutMode.EXPLICIT and anchor.positions:
         xs = sorted(p.x_mm for p in anchor.positions)
         position = xs[0]
-        differences = [b - a for a, b in zip(xs, xs[1:]) if b > a]
+        differences = tuple(b - a for a, b in zip(xs, xs[1:]) if b > a)
         spacing = differences[0] if differences else (anchor.spacing_mm or 300.0)
+        if len(differences) == len(xs) - 1 and len(set(differences)) > 1:
+            spacing = differences
     else:
         position = anchor.edge_offset_mm
         spacing = anchor.spacing_mm or 300.0

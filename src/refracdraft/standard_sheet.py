@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from math import isclose, isfinite
 
 from refracdraft.domain.models import (
-    AnchorParameters, AnchorType, BoardFaceProfile, BoardParameters, GeometryType, LayoutMode, ModuleParameters,
-    StructureType, DIAMOND_ANCHOR_TYPES, WELDED_ANCHOR_TYPES, format_bolt_remark,
+    AnchorParameters, AnchorSpacing, AnchorType, BoardFaceProfile, BoardParameters, GeometryType, LayoutMode,
+    ModuleParameters, StructureType, DIAMOND_ANCHOR_TYPES, WELDED_ANCHOR_TYPES, format_bolt_remark,
 )
-from refracdraft.geometry.primitives import board_anchor_top_offset, equal_segment_layout
+from refracdraft.geometry.primitives import anchor_spacing_span, board_anchor_top_offset, equal_segment_layout
 from refracdraft.standard import (
     StandardAnchorValues, StandardModuleValues, build_standard_anchor, build_standard_board,
     build_standard_module, standard_anchor_values, standard_module_values,
@@ -112,7 +112,7 @@ COLUMN_SPECS = (
     ),
     ColumnSpec("anchor_material", "材质", "combo", ANCHOR_MATERIALS, 60, "anchor"),
     ColumnSpec("anchor_position_mm", "位置", "number", (EQUAL_SEGMENTS,), 104, "anchor"),
-    ColumnSpec("anchor_spacing_mm", "间距", "number", (), 54, "anchor"),
+    ColumnSpec("anchor_spacing_mm", "间距", group="anchor"),
     ColumnSpec("anchor_count", "锚固数量", "integer", (), 62, "anchor"),
     ColumnSpec("anchor_length_mm", "锚固件长度", "number", tuple(map(str, M_ANCHOR_LENGTHS)), 82, "anchor"),
     ColumnSpec("thread_spec", "螺栓", "combo", THREAD_SPECS, 60, "anchor"),
@@ -163,6 +163,14 @@ def _number(value: str, label: str, module_id: str) -> float:
     if not isfinite(parsed) or parsed <= 0:
         raise ValueError(f"{module_id or '未编号模块'}: {label}必须大于 0")
     return parsed
+
+
+def _anchor_spacing(value: str, module_id: str) -> AnchorSpacing:
+    parts = value.replace("，", ",").split(",")
+    if len(parts) == 1:
+        return _number(parts[0], "锚固件间距", module_id)
+    return tuple(_number(part, f"第 {index} 段锚固件间距", module_id)
+                 for index, part in enumerate(parts, start=1))
 
 
 def _optional_number(value: str, label: str, module_id: str) -> float | None:
@@ -276,17 +284,23 @@ def equal_segment_values(values: dict[str, str | bool]) -> tuple[float, float] |
 
 
 def _last_anchor_station(values: dict[str, str | bool], length: float) -> float | None:
-    count = _input_number(values["anchor_count"])
-    if count is None or not count.is_integer():
+    count_value = _input_number(values["anchor_count"])
+    if count_value is None or not count_value.is_integer():
         return None
+    count = int(count_value)
     if values["anchor_position_mm"] == EQUAL_SEGMENTS:
-        start, spacing = equal_segment_layout(length, int(count))
+        start, spacing = equal_segment_layout(length, count)
     else:
         start = _input_number(values["anchor_position_mm"])
-        spacing = _input_number(values["anchor_spacing_mm"])
-        if start is None or spacing is None:
+        if start is None:
             return None
-    station = start + spacing * (count - 1)
+        try:
+            spacing = _anchor_spacing(str(values["anchor_spacing_mm"]), str(values["module_id"]))
+        except ValueError:
+            return None
+        if isinstance(spacing, tuple) and len(spacing) != count - 1:
+            return None
+    station = start + anchor_spacing_span(spacing, count)
     return station if station <= length else None
 
 
@@ -384,6 +398,7 @@ def row_values_from_models(
     )
     module_values = standard_module_values(module, board_model)
     anchor_values = standard_anchor_values(anchor_model)
+    spacing = anchor_values.spacing_mm
     values = {
         "module_id": module_values.module_id,
         "length_mm": str(module_values.length_mm).removesuffix(".0"),
@@ -406,7 +421,8 @@ def row_values_from_models(
             EQUAL_SEGMENTS if not anchor_values.enabled or anchor_values.layout_mode == LayoutMode.EQUAL_SEGMENTS
             else f"{anchor_values.position_mm:g}"
         ),
-        "anchor_spacing_mm": f"{anchor_values.spacing_mm:g}",
+        "anchor_spacing_mm": (",".join(str(gap).removesuffix(".0") for gap in spacing)
+                              if isinstance(spacing, tuple) else f"{spacing:g}"),
         "anchor_count": str(anchor_values.count),
         "anchor_type": anchor_values.custom_type_label
         or ANCHOR_LABEL_BY_TYPE.get(anchor_values.anchor_type, "M型"),
@@ -570,7 +586,7 @@ def _anchor_values(values: dict[str, str | bool], module_id: str) -> StandardAnc
     return StandardAnchorValues(
         enabled=True,
         position_mm=None if equal_segments else _number(str(values["anchor_position_mm"]), "锚固件位置", module_id),
-        spacing_mm=None if equal_segments else _number(str(values["anchor_spacing_mm"]), "锚固件间距", module_id),
+        spacing_mm=None if equal_segments else _anchor_spacing(str(values["anchor_spacing_mm"]), module_id),
         layout_mode=LayoutMode.EQUAL_SEGMENTS if equal_segments else LayoutMode.FIXED_SPACING,
         count=_integer(str(values["anchor_count"]), "锚固件数量", module_id),
         anchor_type=anchor_type,

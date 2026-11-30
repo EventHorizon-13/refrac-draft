@@ -68,7 +68,7 @@ from refracdraft.exporters.project import export_standard_excel
 from refracdraft.release import RELEASES_URL, latest_portable_release, portable_release_from_latest_url
 from refracdraft.standard_sheet import (
     AUTOMATIC, AUTOMATIC_FIELDS, COLUMN_SPECS, DEFAULT_ROW, EQUAL_SEGMENTS, anchor_length_options, build_standard_row,
-    resolve_automatic_values,
+    resolve_automatic_values, row_values_from_models,
 )
 from refracdraft.standard import (
     StandardAnchorValues,
@@ -996,6 +996,63 @@ def test_standard_equal_segments_survive_json_and_excel_and_dimension_each_ancho
         assert xs == pytest.approx([610 / 6, 305, 610 * 5 / 6])
         drawing = DrawingGenerator().build_module(restored, restored.modules[0])
         assert {"101.667", "203.333", "610"} <= {mark.label for mark in drawing.board_view.dimensions}
+
+
+@pytest.mark.parametrize(("spacing", "centers", "dimensions"), [
+    ("300", [100, 400, 700, 1000], [100, 300, 300, 300, 450]),
+    ("300,350,600", [100, 400, 750, 1350], [100, 300, 350, 600, 100]),
+    ("300，350.5，600", [100, 400, 750.5, 1350.5], [100, 300, 350.5, 600, 99.5]),
+])
+def test_standard_anchor_spacing_survives_project_round_trips(tmp_path, spacing, centers, dimensions):
+    models = build_standard_row(dict(DEFAULT_ROW, length_mm="1450", anchor_enabled=True,
+                                     anchor_position_mm="100", anchor_count="4", anchor_spacing_mm=spacing))
+    module, board, anchor = models
+    project = Project(modules=[module], boards=[board], anchors=[anchor])
+    workbook = tmp_path / "spacing.xlsx"
+    export_standard_excel(project, workbook)
+    restored_json = Project.model_validate_json(project.model_dump_json())
+    for restored in (project, restored_json, import_project_xlsx(workbook)):
+        reopened = row_values_from_models(restored.modules[0], restored.boards[0], restored.anchors[0])
+        assert reopened["anchor_spacing_mm"] == spacing.replace("，", ",")
+        rebuilt = build_standard_row(reopened)
+        assert [x for x, _ in _anchor_positions(rebuilt[2], 1450, 230, board_face=True)] == centers
+        drawing = DrawingGenerator().build_module(restored, restored.modules[0])
+        labels = [float(mark.label) for mark in drawing.board_view.dimensions
+                  if mark.orientation == "horizontal" and mark.label != "1450"]
+        assert labels == dimensions
+
+
+@pytest.mark.parametrize(("spacing", "error"), [
+    ("300,350", "需要 3 段间距"),
+    ("300,,600", "第 2 段锚固件间距必须是数字"),
+    ("300,0,600", "第 2 段锚固件间距必须大于 0"),
+    ("300,350,900", "位置与间距超出模块长度"),
+])
+def test_standard_rejects_invalid_anchor_spacing(spacing, error):
+    values = dict(DEFAULT_ROW, length_mm="1450", anchor_enabled=True, anchor_position_mm="100",
+                  anchor_count="4", anchor_spacing_mm=spacing)
+    with pytest.raises(ValueError, match=error):
+        build_standard_row(values)
+
+
+def test_standard_preserves_unequal_horizontal_spacing_from_explicit_coordinates():
+    module, board, anchor = build_standard_row(dict(DEFAULT_ROW, length_mm="1450", anchor_enabled=True))
+    specified = AnchorParameters.model_validate({
+        **anchor.model_dump(), "layout_mode": LayoutMode.EXPLICIT, "count": 4,
+        "positions": [{"x_mm": x, "y_mm": 194.56} for x in (750, 100, 1350, 400)],
+    })
+    row = row_values_from_models(module, board, specified)
+    assert row["anchor_spacing_mm"] == "300,350,600"
+    rebuilt = build_standard_row(row)[2]
+    assert [x for x, _ in _anchor_positions(rebuilt, 1450, 230)] == [100, 400, 750, 1350]
+
+
+def test_standard_taper_pin_length_tracks_segmented_spacing():
+    values = dict(DEFAULT_ROW, length_mm="1450", taper_enabled=True, taper_type="正常敲",
+                  big_head_mm="400", small_head_mm="220", anchor_enabled=True,
+                  anchor_position_mm="100", anchor_count="4", anchor_length_mm=AUTOMATIC)
+    assert build_standard_row(dict(values, anchor_spacing_mm="300"))[2].length_mm == 220
+    assert build_standard_row(dict(values, anchor_spacing_mm="300,350,600"))[2].length_mm == 180
 
 
 def test_standard_taper_pin_length_tracks_equal_positions_and_embedment():

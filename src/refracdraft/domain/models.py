@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -44,6 +44,10 @@ class LayoutMode(StrEnum):
     EQUAL = "均布"
     EQUAL_SEGMENTS = "均分"
     FIXED_SPACING = "指定间距"
+
+
+PositiveSpacing = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+AnchorSpacing = PositiveSpacing | tuple[PositiveSpacing, ...]
 
 
 class OpeningMode(StrEnum):
@@ -291,7 +295,7 @@ class AnchorParameters(BaseModel):
     layout_mode: LayoutMode = LayoutMode.EXPLICIT
     positions: list[AnchorPosition] = Field(default_factory=list)
     edge_offset_mm: float = Field(default=150, ge=0)
-    spacing_mm: float | None = Field(default=None, gt=0)
+    spacing_mm: AnchorSpacing | None = None
     hose_spec: str = ""
     dimension_horizontal: bool = False
     dimension_vertical: bool = False
@@ -320,8 +324,11 @@ class AnchorParameters(BaseModel):
             self.embedment_depth_mm = 50.0
         if self.layout_mode == LayoutMode.EXPLICIT and self.count and len(self.positions) != self.count:
             raise ValueError("指定坐标模式下，锚固件数量必须与坐标数量一致")
-        if self.layout_mode == LayoutMode.FIXED_SPACING and self.spacing_mm is None:
-            raise ValueError("指定间距模式必须输入 spacing_mm")
+        if self.layout_mode == LayoutMode.FIXED_SPACING:
+            if self.spacing_mm is None:
+                raise ValueError("指定间距模式必须输入 spacing_mm")
+            if isinstance(self.spacing_mm, tuple) and len(self.spacing_mm) != max(0, self.count - 1):
+                raise ValueError("逐段间距的段数必须等于锚固件数量减 1")
         return self
 
 

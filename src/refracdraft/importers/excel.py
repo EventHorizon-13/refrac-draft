@@ -186,10 +186,16 @@ def _normalize_row(row: dict[str, Any], group: str) -> dict[str, Any]:
             value = str(value).strip()
         elif field in {"exists", "show_upper_board", "show_lower_board", "dimension_horizontal", "dimension_vertical"}:
             value = _bool(value)
+        elif field == "spacing_mm" and isinstance(value, str):
+            if value.strip().startswith("["):
+                value = json.loads(value)
+            else:
+                parts = value.replace("，", ",").split(",")
+                value = _number(parts[0]) if len(parts) == 1 else [_number(part) for part in parts]
         elif field in {"front_width_mm", "front_height_mm", "expansion_length_mm", "front_left_height_mm", "front_right_height_mm",
                        "side_length_mm", "side_left_height_mm", "side_right_height_mm", "board_face_width_mm",
                        "board_face_height_mm", "density_kg_m3", "production_quantity", "thickness_mm",
-                       "diameter_mm", "length_mm", "embedment_depth_mm", "bolt_exposure_mm", "count", "edge_offset_mm", "spacing_mm"}:
+                       "diameter_mm", "length_mm", "embedment_depth_mm", "bolt_exposure_mm", "count", "edge_offset_mm"}:
             value = _number(value)
         elif field in {"geometry_type", "structure_type", "anchor_type", "layout_mode", "opening_mode"}:
             value = _enum_value(field, value)

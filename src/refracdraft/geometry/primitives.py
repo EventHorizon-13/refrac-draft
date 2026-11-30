@@ -6,7 +6,9 @@ from typing import Iterable
 
 from ezdxf.math import ConstructionArc, bulge_to_arc
 
-from refracdraft.domain.models import AnchorType, GeometryType, ModuleParameters, OutlineKind, OutlineSpec, Point2D
+from refracdraft.domain.models import (
+    AnchorSpacing, AnchorType, GeometryType, ModuleParameters, OutlineKind, OutlineSpec, Point2D,
+)
 
 
 BOARD_ANCHOR_TOP_OFFSETS = {
@@ -22,6 +24,10 @@ def board_anchor_top_offset(anchor_type: AnchorType, embedment_depth_mm: float |
     if anchor_type == AnchorType.DIAMOND:
         return embedment_depth_mm if embedment_depth_mm is not None else 50.0
     return BOARD_ANCHOR_TOP_OFFSETS.get(anchor_type, 35.4391501542)
+
+
+def anchor_spacing_span(spacing: AnchorSpacing, count: int) -> float:
+    return sum(spacing) if isinstance(spacing, tuple) else spacing * max(0, count - 1)
 
 
 @dataclass(frozen=True)
