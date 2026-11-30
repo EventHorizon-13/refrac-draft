@@ -78,18 +78,33 @@ jobs:
           --icon assets/RefracDraft.ico
           --add-data "references:references"
           --add-data "assets:assets"
+          --add-data "src/refracdraft/default_rules.toml:refracdraft"
           --add-data "examples/b2_positive_tap.json:examples"
           --add-data "examples/standard_example_6_modules.xlsx:examples"
           --collect-data reportlab
           --collect-submodules ezdxf
           --copy-metadata refrac-draft
           src/refracdraft/standard_app.py
+      - name: Place editable rules beside the executable
+        shell: pwsh
+        run: Copy-Item "src/refracdraft/default_rules.toml" "dist/RefracDraft-Standard/rules.toml"
       - name: Exercise bundled references and vector exporters
         shell: pwsh
         run: |
           $env:QT_QPA_PLATFORM = "offscreen"
           $exe = Join-Path $PWD "dist/RefracDraft-Standard/RefracDraft-Standard.exe"
-          $process = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru
+          $rules = Join-Path (Split-Path $exe) "rules.toml"
+          $originalRules = [IO.File]::ReadAllBytes($rules)
+          $env:REFRACDRAFT_EXPECTED_BOARD_PRESET = "10厘"
+          try {
+            @'
+          [menus]
+          board_types = ["9厘", "8厘", "6厘", "10厘"]
+          '@ | Set-Content -Encoding utf8NoBOM $rules
+            $process = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru
+          } finally {
+            [IO.File]::WriteAllBytes($rules, $originalRules)
+          }
           if (Test-Path "RefracDraft-Standard-smoke-error.txt") {
             Get-Content "RefracDraft-Standard-smoke-error.txt"
             throw "Packaged application smoke test failed."

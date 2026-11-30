@@ -1,0 +1,64 @@
+# 用 UTF-8 编辑。保存后重启程序，重新生成预览即可看到变更。
+schema_version = 1
+
+[menus]
+module_materials = ["1050", "1100", "1150", "1260", "1350", "1400", "1430", "1500", "1600", "铬锆复合"]
+board_types = ["9厘", "8厘", "6厘"]
+anchor_materials = ["201", "304", "309", "310"]
+thread_specs = ["M8", "M10"]
+pin_diameters_mm = [8, 6, 5]
+hose_specs = ["25", "32"]
+m_anchor_lengths_mm = [240, 220, 200, 180, 150, 120]
+diamond_anchor_lengths_mm = [230, 200, 180, 150, 120]
+insert_anchor_lengths_mm = [450, 400, 350, 250]
+
+[defaults]
+module_material = "1430"
+board_type = "9厘"
+anchor_material = "310"
+thread_spec = "M10"
+pin_diameter_mm = 8
+hose_spec = "32"
+
+[automatic]
+half_fold_above_mm = 600
+board_density_at_most_kg_m3 = 192
+board_at_or_below = "8厘"
+board_above = "9厘"
+anchor_grade_at_least = 1430
+anchor_material_at_or_above = "310"
+anchor_material_below = "304"
+hose_by_thread = { M8 = "25", M10 = "32" }
+pin_allowance_mm = 50
+insert_allowance_mm = 50
+insert_standard_length_below_mm = 250
+insert_note = "木板开口60*110 插针隔1层毯子插"
+
+[drawing]
+# 纸面单位为 mm。centered_module_max_length_mm 是模块实际长度。
+dimension_text_mm = 3.2
+dimension_arrow_mm = 1.3
+detail_text_mm = 4.5
+detail_line_spacing = 0.76
+panel_gap_mm = 6
+side_panel_gap_mm = 1.5
+view_gap_mm = 7
+min_view_gap_mm = 4
+detail_view_gap_mm = 2
+centered_module_max_length_mm = 350
+# frame_dxf = "图框.dxf"  # 图框-A4 与 标题栏 块，坐标及版式与内置样图一致
+
+# 自定义锚固件示例。删除前缀 # 后，先把文件名、块名和定位点换成你的 DXF 数据。
+# [[custom_anchors]]
+# name = "我的锚固件"
+# dxf = "锚固件图库.dxf"  # 省略时用随软件提供的参考 DXF
+# board_depth_mm = 20      # 定位点距实际安装上边的距离，单位 mm
+# [custom_anchors.board]
+# block = "锚固件-夹板面"
+# origin_mm = [10, 20]     # 在块编辑器中读取的 X/Y 坐标，单位 mm
+# [custom_anchors.front]   # 可选
+# block = "锚固件-正面"
+# origin_mm = [0, 0]
+# [custom_anchors.side]    # 可选
+# block = "锚固件-侧面"
+# origin_mm = [0, 0]

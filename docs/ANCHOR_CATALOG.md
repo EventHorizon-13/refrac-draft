@@ -40,6 +40,8 @@ The board-face blocks contain nested anonymous inserts that can be recursively d
 | Diamond | `*U163` nested in `动态模块-菱形锚固件-上` (about 19.26×220) | `*U476` nested in `动态模块-菱形锚固件-膨胀面1`, scale `0.2291667` (about 18.333×220) | Used for the expansion-face side view |
 | Quick insert | `快插锚固件-右视图` | Candidate right-side profile block | Front profile used provisionally; PDF BOM classification still needs confirmation |
 
+The M profile front pin caps are at local Y ±110 in `*U168` and the side pin caps at Y ±120 in `*U324`. The diamond front caps are at Y ±110 in `*U163`; side caps are at raw Y ±480 in `*U476`, or ±110 after its sample scale. A specified `length_mm` positions these ends to the actual half-length in both projections. The M body linework keeps its source dimensions. The diamond's central contour stays fixed for the standard sizes, with the outer profiles following the pin ends.
+
 ## Quick-insert board-face opening candidate
 
 `references/derived/quick_insert_opening_candidate.json` stores a vector contour traced from the B10 board-face mark in page 3 of `江阴铁包-11098-qf.pdf`. It contains one outer contour and four internal slot contours, approximately **22.578 × 16.933 mm** at the drawing's 1:10 scale.

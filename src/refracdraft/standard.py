@@ -20,6 +20,7 @@ from refracdraft.domain.models import (
 )
 from refracdraft.drawing.board_profiles import build_board_profile, profiles_by_face
 from refracdraft.geometry.primitives import anchor_spacing_span, equal_segment_layout
+from refracdraft.rules import active_rules
 
 
 @dataclass(frozen=True)
@@ -68,12 +69,9 @@ def _positive(value: float | None, label: str, module_id: str) -> float:
 
 
 def _default_hose_spec(thread_spec: str) -> str:
-    thread = thread_spec.strip().upper()
-    if thread == "M8":
-        return "25胶管"
-    if thread == "M10":
-        return "32胶管"
-    return "32胶管"
+    rules = active_rules()
+    hose = rules.automatic.hose_by_thread.get(thread_spec.strip().upper(), rules.defaults.hose_spec)
+    return hose if hose.endswith("胶管") else f"{hose}胶管"
 
 
 def _board_thickness(material: str, fallback: float | None) -> float | None:

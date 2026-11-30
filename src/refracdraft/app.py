@@ -3,6 +3,22 @@ from __future__ import annotations
 import sys
 
 
+def _check_rules(smoke_error: str | None = None) -> None:
+    from pathlib import Path
+    from PySide6.QtWidgets import QMessageBox
+
+    from refracdraft.rules import RuleConfigError, active_rules
+
+    try:
+        active_rules()
+    except RuleConfigError as exc:
+        if smoke_error:
+            Path(smoke_error).write_text(str(exc), encoding="utf-8")
+        else:
+            QMessageBox.critical(None, "规则配置有误", str(exc))
+        raise SystemExit(1) from exc
+
+
 def _smoke_test(window) -> None:
     """Exercise the frozen reference files and both vector exporters on Windows."""
     from pathlib import Path
@@ -44,11 +60,12 @@ def main() -> None:
         from PySide6.QtWidgets import QApplication
     except ImportError as exc:
         raise SystemExit("桌面界面需要安装 PySide6：pip install 'refrac-draft[ui]' ") from exc
-    from refracdraft.ui.main_window import MainWindow
-
     smoke = "--smoke-test" in sys.argv
     app = QApplication([sys.argv[0]] if smoke else sys.argv)
     app.setApplicationName("RefracDraft")
+    _check_rules("RefracDraft-smoke-error.txt" if smoke else None)
+    from refracdraft.ui.main_window import MainWindow
+
     window = MainWindow()
     if smoke:
         try:

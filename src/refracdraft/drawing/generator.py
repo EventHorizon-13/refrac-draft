@@ -3,7 +3,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from itertools import accumulate
+from pathlib import Path
 
+from ezdxf import DXFError
 from ezdxf.math import Vec2
 
 from refracdraft.domain.models import (
@@ -47,6 +49,7 @@ from refracdraft.geometry.primitives import (
     module_front_outline, module_side_outline, parametric_outline, point_in_outline, rectangle, scale_template,
 )
 from refracdraft.reference.library import ReferenceLibrary, SymbolGeometry
+from refracdraft.rules import CustomAnchor, active_rules, rule_file_path
 from refracdraft.drawing.welded_anchors import welded_bolt_symbol, welded_side_symbol
 
 
@@ -433,8 +436,36 @@ def _finish_view_linework(view: ViewDrawing, anchor_type: AnchorType) -> ViewDra
 class DrawingGenerator:
     def __init__(self, reference_library: ReferenceLibrary | None = None, *, reuse_modules: bool = False):
         self.reference_library = reference_library
+        self._custom_anchors = {rule.name: rule for rule in active_rules().custom_anchors}
+        self._custom_libraries: dict[Path, ReferenceLibrary] = {}
+        self._custom_profiles: dict[str, dict[str, SymbolGeometry]] = {}
         self._module_cache: dict[str, tuple[tuple[str, str, str], ModuleDrawing]] | None = {} if reuse_modules else None
         self.reused_module_count = 0
+
+    def _custom_anchor_profiles(self, rule: CustomAnchor, module_id: str) -> dict[str, SymbolGeometry]:
+        cached = self._custom_profiles.get(rule.name)
+        if cached is not None:
+            return cached
+        try:
+            library = self.reference_library
+            if rule.dxf:
+                path = rule_file_path(rule.dxf)
+                library = self._custom_libraries.get(path)
+                if library is None:
+                    library = self._custom_libraries[path] = ReferenceLibrary(path)
+            if library is None:
+                raise ValueError("缺少参考 DXF，请在配置里指定 dxf")
+            profiles = {}
+            for view, placement in (("board", rule.board), ("front", rule.front), ("side", rule.side)):
+                if placement is not None:
+                    symbol = library.symbol_from_block(placement.block, preserve_arcs=True, origin=placement.origin_mm)
+                    if not symbol.polylines:
+                        raise ValueError(f"图块 {placement.block} 没有可绘制的二维线条")
+                    profiles[view] = symbol
+        except (KeyError, ValueError, OSError, DXFError) as exc:
+            raise ValueError(f"{module_id}: 自定义锚固件 {rule.name} · {exc}") from exc
+        self._custom_profiles[rule.name] = profiles
+        return profiles
 
     def build_module(self, project: Project, module) -> ModuleDrawing:
         board = project.board_for(module.module_id)
@@ -443,6 +474,10 @@ class DrawingGenerator:
         detailed_starts = tuple(start for start, enabled in ((CutStart.UPPER, draw_upper), (CutStart.LOWER, draw_lower))
                                 if enabled)
         anchor = project.anchor_for(module.module_id)
+        custom = (self._custom_anchors.get(anchor.custom_type_label)
+                  if anchor.exists and anchor.count and anchor.anchor_type == AnchorType.CUSTOM else None)
+        custom_profiles = self._custom_anchor_profiles(custom, module.module_id) if custom else {}
+        pin_length = anchor.length_mm if anchor.anchor_type in (AnchorType.M_SHAPE, AnchorType.DIAMOND) else None
         warnings: list[str] = []
         for note in (module.source_note, board.source_note, anchor.source_note):
             if note:
@@ -520,9 +555,10 @@ class DrawingGenerator:
                                module.front_height_mm / 2.0)
                 if not point_in_outline(front, front_point):
                     raise ValueError(f"{module.module_id}: 锚固件正面投影位于模块轮廓之外")
-        if positions and self.reference_library:
+        if positions and ("front" in custom_profiles or (custom is None and self.reference_library)):
             try:
-                front_profile = self.reference_library.front_anchor_symbol(front_anchor_type.value)
+                front_profile = (custom_profiles["front"] if custom else
+                                 self.reference_library.front_anchor_symbol(front_anchor_type.value, pin_length))
                 count = len(front_profile.polylines)
                 profile_colors = front_profile.colors if len(front_profile.colors) == count else (7,) * count
                 profile_lineweights = front_profile.lineweights if len(front_profile.lineweights) == count else (25,) * count
@@ -544,7 +580,7 @@ class DrawingGenerator:
             )
         front_points = tuple((x * module.front_width_mm / module.board_face_width_mm,
                               module.front_height_mm / 2.0) for x, _y in positions) if positions else ()
-        if front_symbols and (welded or anchor.anchor_type in INSERT_ANCHOR_TYPES):
+        if front_symbols and (custom or welded or anchor.anchor_type in INSERT_ANCHOR_TYPES):
             front_points = ()
         front_view = ViewDrawing(
             "front", "正面", front, front_dims, tuple(front_symbols), front_points,
@@ -583,9 +619,10 @@ class DrawingGenerator:
             side_symbol_lineweights: list[int] = []
             side_symbol_linetypes: list[str] = []
             side_marks: tuple[Polyline, ...] = ()
-            if positions and self.reference_library and bolt is None:
+            if positions and bolt is None and ("side" in custom_profiles or (custom is None and self.reference_library)):
                 try:
-                    side_profile = self.reference_library.side_anchor_symbol(front_anchor_type.value)
+                    side_profile = (custom_profiles["side"] if custom else
+                                    self.reference_library.side_anchor_symbol(front_anchor_type.value, pin_length))
                     profile_colors = side_profile.colors if len(side_profile.colors) == len(side_profile.polylines) else (7,) * len(side_profile.polylines)
                     profile_lineweights = side_profile.lineweights if len(side_profile.lineweights) == len(side_profile.polylines) else (25,) * len(side_profile.polylines)
                     profile_linetypes = side_profile.linetypes if len(side_profile.linetypes) == len(side_profile.polylines) else ("CONTINUOUS",) * len(side_profile.polylines)
@@ -598,9 +635,11 @@ class DrawingGenerator:
                         if anchor.anchor_type == AnchorType.DIAMOND
                         else 0.0
                     )
-                    if left_edge + (max_x - min_x) > side_width:
+                    if custom is None and left_edge + (max_x - min_x) > side_width:
                         raise ValueError(f"{module.module_id}: 锚固件侧面符号超出侧面宽度")
-                    sx = left_edge - min_x
+                    side_left, _, side_right, _ = side.bounds
+                    sx = (side_left + custom.board_depth_mm / module.board_face_height_mm * (side_right - side_left)
+                          if custom else left_edge - min_x)
                     side_symbols.extend(_translate_symbol(side_profile.polylines, sx, side_overall_h / 2.0))
                     side_symbol_colors.extend(profile_colors)
                     side_symbol_lineweights.extend(profile_lineweights)
@@ -745,6 +784,8 @@ class DrawingGenerator:
                     bolt.lineweights + body.lineweights,
                     bolt.linetypes + body.linetypes,
                 )
+        elif custom:
+            symbol = custom_profiles["board"]
         elif positions and self.reference_library:
             if anchor.anchor_type in INSERT_ANCHOR_TYPES:
                 symbol = self.reference_library.insert_anchor_board_symbol()
@@ -774,9 +815,11 @@ class DrawingGenerator:
             mounts[x] = mounting_y
             if bolt is not None:
                 y = mounting_y
+            elif custom and anchor.layout_mode != LayoutMode.EXPLICIT:
+                y = mounting_y - custom.board_depth_mm
             elif anchor.anchor_type == AnchorType.DIAMOND and anchor.embedment_depth_mm:
                 y = mounting_y - anchor.embedment_depth_mm - symbol_top
-            elif mounting_y < board_height - 1e-6:
+            elif custom is None and mounting_y < board_height - 1e-6:
                 nominal_offset = board_anchor_top_offset(anchor.anchor_type)
                 y = min(y, mounting_y - max(symbol_top, nominal_offset))
             checks = {(x, y), (x, y - embedded), (x, y - embedded / 2)}

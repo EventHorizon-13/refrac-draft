@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 import json
-from math import hypot, radians, tan
+from math import copysign, hypot, isclose, radians, tan
 from pathlib import Path
 
 import ezdxf
@@ -69,6 +69,33 @@ class SymbolGeometry:
     colors: tuple[int, ...] = ()
     lineweights: tuple[int, ...] = ()
     linetypes: tuple[str, ...] = ()
+
+
+def _resize_pin(symbol: SymbolGeometry, length_mm: float | None, *, diamond: bool = False) -> SymbolGeometry:
+    if length_mm is None or not symbol.polylines:
+        return symbol
+    half = max(abs(y) for line in symbol.polylines for _, y in line.points)
+    target = length_mm / 2
+    if half == 0 or isclose(half, target, rel_tol=0, abs_tol=1e-8):
+        return symbol
+
+    core = min(46.0, half / 2, target * 0.8)
+
+    def move_y(y: float) -> float:
+        distance = abs(y)
+        if not diamond:
+            # M profiles have straight pins from fixed roots to two end caps.
+            return copysign(target, y) if isclose(distance, half, rel_tol=0, abs_tol=1e-5) else y
+        # The diamond block integrates the pin and its end contours. Keep the
+        # central housing and adjust the outer profiles to meet the pin tips.
+        if distance <= core:
+            return y
+        return copysign(core + (distance - core) / (half - core) * (target - core), y)
+
+    return replace(symbol, polylines=tuple(
+        replace(line, points=tuple((x, move_y(y)) for x, y in line.points))
+        for line in symbol.polylines
+    ))
 
 
 class ReferenceLibrary:
@@ -180,8 +207,9 @@ class ReferenceLibrary:
 
     def symbol_from_block(
         self, block_name: str, *, preserve_arcs: bool = False, rotate_left: bool = False,
+        origin: tuple[float, float] | None = None,
     ) -> SymbolGeometry:
-        """Flatten a source block into reusable local polylines, centered at its bounds."""
+        """Extract editable linework relative to a supplied point or the bounds center."""
         if block_name not in self.doc.blocks:
             raise KeyError(f"参考 DXF 中不存在图块: {block_name}")
         entities = list(recursive_decompose(self.doc.blocks[block_name]))
@@ -211,9 +239,11 @@ class ReferenceLibrary:
                 continue
         if not polylines:
             return SymbolGeometry(())
-        xs = [p[0] for line in polylines for p in line.points]
-        ys = [p[1] for line in polylines for p in line.points]
-        cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+        if origin is None:
+            xs = [p[0] for line in polylines for p in line.points]
+            ys = [p[1] for line in polylines for p in line.points]
+            origin = ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
+        cx, cy = origin
         return SymbolGeometry(tuple(line.transformed(tx=-cx, ty=-cy) for line in polylines),
                               tuple(colors), tuple(lineweights), tuple(linetypes))
 
@@ -271,22 +301,23 @@ class ReferenceLibrary:
         # Visible nested shoe in 动态模块-焊接菱形锚固件2-夹板面 → *U298 → *U297.
         return self.symbol_from_block("G$C705DAB1D", preserve_arcs=True)
 
-    def front_anchor_symbol(self, anchor_type: str) -> SymbolGeometry:
+    def front_anchor_symbol(self, anchor_type: str, pin_length_mm: float | None = None) -> SymbolGeometry:
         if anchor_type in INSERT_ANCHOR_NAMES:
             return self.symbol_from_block("旁插锚固件3", preserve_arcs=True)
         blocks = {"M型": "*U168", "菱形": "*U163"}
         if anchor_type not in blocks:
             raise KeyError(f"尚未确认 {anchor_type} 的正面锚固件图块")
-        return self.symbol_from_block(blocks[anchor_type])
+        return _resize_pin(self.symbol_from_block(blocks[anchor_type]), pin_length_mm,
+                           diamond=anchor_type == "菱形")
 
-    def side_anchor_symbol(self, anchor_type: str) -> SymbolGeometry:
+    def side_anchor_symbol(self, anchor_type: str, pin_length_mm: float | None = None) -> SymbolGeometry:
         if anchor_type in INSERT_ANCHOR_NAMES:
             return self.symbol_from_block("旁插锚固件-侧面", preserve_arcs=True, rotate_left=True)
         if anchor_type == "M型":
             # 动态模块-M形锚固件-膨胀面 uses *U324. The raw block is already in the
             # vertical expansion-face orientation, but the manufactured profile faces the
             # opposite direction from the accepted side view.
-            source = self.symbol_from_block("*U324")
+            source = _resize_pin(self.symbol_from_block("*U324"), pin_length_mm)
             return SymbolGeometry(
                 tuple(line.transformed(sx=-1.0) for line in source.polylines),
                 source.colors,
@@ -311,7 +342,8 @@ class ReferenceLibrary:
                     and -0.6 <= min(xs) <= 1.5
                 )
                 linetypes.append(linetype if is_center_axis else "CONTINUOUS")
-            return SymbolGeometry(polylines, source.colors, source.lineweights, tuple(linetypes))
+            return _resize_pin(SymbolGeometry(polylines, source.colors, source.lineweights, tuple(linetypes)),
+                               pin_length_mm, diamond=True)
         raise KeyError(f"尚未确认 {anchor_type} 的膨胀面锚固件图块")
 
     def insert_anchor_board_symbol(self) -> SymbolGeometry:

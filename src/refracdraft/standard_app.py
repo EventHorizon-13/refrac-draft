@@ -136,17 +136,7 @@ def main() -> None:
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyleOptionViewItem, QWidget
 
-    from refracdraft.app import _smoke_test
-    from refracdraft.domain.models import Project
-    from refracdraft.exporters.pdf import _find_pdf_font
-    from refracdraft.importers.excel import import_project_xlsx
-    from refracdraft.release import build_time_display
-    from refracdraft.resources import resource_path
-    from refracdraft.standard import ensure_standard_project
-    from refracdraft.standard_sheet import EQUAL_SEGMENTS
-    from refracdraft.ui.about import AboutDialog
-    from refracdraft.ui.board_face_dialog import BoardFaceDialog
-    from refracdraft.ui.standard_window import COLUMN_INDEX, PROFILE_COLUMN, OperationProgress, StandardWindow
+    from refracdraft.app import _check_rules, _smoke_test
 
     smoke = "--smoke-test" in sys.argv
     trace = Path("RefracDraft-Standard-smoke-trace.txt")
@@ -155,6 +145,19 @@ def main() -> None:
     app = QApplication([sys.argv[0]] if smoke else sys.argv)
     app.setOrganizationName("EventHorizon")
     app.setApplicationName("RefracDraft Standard")
+    _check_rules("RefracDraft-Standard-smoke-error.txt" if smoke else None)
+
+    from refracdraft.domain.models import Project
+    from refracdraft.exporters.pdf import _find_pdf_font
+    from refracdraft.importers.excel import import_project_xlsx
+    from refracdraft.release import build_time_display
+    from refracdraft.resources import resource_path
+    from refracdraft.standard import ensure_standard_project
+    from refracdraft.standard_sheet import COLUMN_SPECS, EQUAL_SEGMENTS
+    from refracdraft.ui.about import AboutDialog
+    from refracdraft.ui.board_face_dialog import BoardFaceDialog
+    from refracdraft.ui.standard_window import COLUMN_INDEX, PROFILE_COLUMN, OperationProgress, StandardWindow
+
     app.setWindowIcon(QIcon(str(resource_path("assets/RefracDraft.png"))))
     app_font_path = resource_path("assets/fonts/SourceHanSansSC-Regular.otf")
     if app_font_path.is_file():
@@ -166,6 +169,9 @@ def main() -> None:
     if smoke:
         trace.write_text("window created\n", encoding="utf-8")
         try:
+            expected_board = os.environ.get("REFRACDRAFT_EXPECTED_BOARD_PRESET")
+            if expected_board and expected_board not in COLUMN_SPECS[COLUMN_INDEX["board_material"]].options:
+                raise ValueError("便携版未读取 EXE 同目录 rules.toml 的夹板菜单")
             if window.windowIcon().pixmap(32, 32).isNull():
                 raise ValueError("便携版缺少可加载的程序图标")
             progress = OperationProgress(window, "准备 PDF", 1, tracks_pdf=True)

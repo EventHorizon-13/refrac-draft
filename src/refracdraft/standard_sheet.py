@@ -9,25 +9,27 @@ from refracdraft.domain.models import (
     ModuleParameters, StructureType, DIAMOND_ANCHOR_TYPES, WELDED_ANCHOR_TYPES, format_bolt_remark,
 )
 from refracdraft.geometry.primitives import anchor_spacing_span, board_anchor_top_offset, equal_segment_layout
+from refracdraft.rules import Menus, active_rules, default_rules
 from refracdraft.standard import (
     StandardAnchorValues, StandardModuleValues, build_standard_anchor, build_standard_board,
     build_standard_module, standard_anchor_values, standard_module_values,
 )
 
 
-MODULE_MATERIALS = (
-    "1050", "1100", "1150", "1260", "1350", "1400", "1430", "1500", "1600",
-    "铬锆复合",
-)
-BOARD_TYPES = ("9厘", "8厘", "6厘")
-ANCHOR_MATERIALS = ("201", "304", "309", "310")
-THREAD_SPECS = ("M8", "M10")
+_RULES = active_rules()
+_MENUS = _RULES.menus
+_DEFAULTS = _RULES.defaults
+_AUTOMATIC = _RULES.automatic
+MODULE_MATERIALS = _MENUS.module_materials
+BOARD_TYPES = _MENUS.board_types
+ANCHOR_MATERIALS = _MENUS.anchor_materials
+THREAD_SPECS = _MENUS.thread_specs
 PROFILE_SHEET = "异形参数"
 AUTOMATIC_SHEET = "联动设置"
 AUTOMATIC_FALLBACK_KEYS = ("board_material", "anchor_material", "hose_spec")
 PROFILE_COLUMNS = ("编号", "类型", "a", "b", "c", "d", "旋转角度", "镜像", "剪切深度", "起切面", "加工面")
-PIN_DIAMETERS = ("8", "6", "5")
-HOSE_SPECS = ("25", "32")
+PIN_DIAMETERS = tuple(f"{diameter:g}" for diameter in _MENUS.pin_diameters_mm)
+HOSE_SPECS = _MENUS.hose_specs
 AUTOMATIC = "自动"
 EQUAL_SEGMENTS = LayoutMode.EQUAL_SEGMENTS.value
 STANDARD_LINK_VERSION = 2
@@ -39,11 +41,7 @@ OPTIONAL_ANCHOR_FIELDS = ("anchor_length_mm", "anchor_material", "thread_spec", 
 EXCEL_KEEP_EMPTY = "留空"
 EXCEL_EMPTY_FIELDS = frozenset((*OPTIONAL_ANCHOR_FIELDS, "source_note", "material", "density_kg_m3",
                                 "embedment_depth_mm"))
-M_ANCHOR_LENGTHS = (240, 220, 200, 180, 150, 120)
-DIAMOND_ANCHOR_LENGTHS = (230, 200, 180, 150, 120)
-INSERT_ANCHOR_LENGTHS = (450, 400, 350, 250)
 INSERT_ANCHOR_LABELS = frozenset({AnchorType.SIDE_INSERT.value, AnchorType.QUICK_INSERT.value})
-INSERT_ANCHOR_NOTE = "木板开口60*110 插针隔1层毯子插"
 
 ANCHOR_TYPES = (
     ("M型", AnchorType.M_SHAPE),
@@ -54,7 +52,8 @@ ANCHOR_TYPES = (
     ("焊接菱形", AnchorType.WELDED_DIAMOND),
     ("自定义", AnchorType.CUSTOM),
 )
-ANCHOR_TYPE_BY_LABEL = dict(ANCHOR_TYPES)
+_CONFIGURED_ANCHOR_TYPES = tuple((anchor.name, AnchorType.CUSTOM) for anchor in _RULES.custom_anchors)
+ANCHOR_TYPE_BY_LABEL = dict((*ANCHOR_TYPES, *_CONFIGURED_ANCHOR_TYPES))
 ANCHOR_LABEL_BY_TYPE = {value: label for label, value in ANCHOR_TYPES}
 
 STRUCTURE_TYPES = (
@@ -106,7 +105,7 @@ COLUMN_SPECS = (
         "anchor_type",
         "锚固件类型",
         "enum",
-        tuple(label for label, _ in ANCHOR_TYPES),
+        tuple(label for label, _ in (*ANCHOR_TYPES[:-1], *_CONFIGURED_ANCHOR_TYPES, ANCHOR_TYPES[-1])),
         82,
         "anchor",
     ),
@@ -114,7 +113,7 @@ COLUMN_SPECS = (
     ColumnSpec("anchor_position_mm", "位置", "number", (EQUAL_SEGMENTS,), 104, "anchor"),
     ColumnSpec("anchor_spacing_mm", "间距", group="anchor"),
     ColumnSpec("anchor_count", "锚固数量", "integer", (), 62, "anchor"),
-    ColumnSpec("anchor_length_mm", "锚固件长度", "number", tuple(map(str, M_ANCHOR_LENGTHS)), 82, "anchor"),
+    ColumnSpec("anchor_length_mm", "锚固件长度", "number", tuple(map(str, _MENUS.m_anchor_lengths_mm)), 82, "anchor"),
     ColumnSpec("thread_spec", "螺栓", "combo", THREAD_SPECS, 60, "anchor"),
     ColumnSpec("pin_diameter_mm", "插针", "number", PIN_DIAMETERS, 54, "anchor"),
     ColumnSpec("hose_spec", "胶管", "combo", HOSE_SPECS, 54, "anchor"),
@@ -128,7 +127,7 @@ DEFAULT_ROW = {
     "expansion_length_mm": "300",
     "thickness_mm": "230",
     "structure_type": "折叠",
-    "material": "1430",
+    "material": _DEFAULTS.module_material,
     "density_kg_m3": "220",
     "production_quantity": "1",
     "taper_enabled": False,
@@ -136,7 +135,7 @@ DEFAULT_ROW = {
     "small_head_mm": "220",
     "taper_type": TAPER_LABELS[GeometryType.FRONT_TAPER],
     "board_exists": True,
-    "board_material": "9厘",
+    "board_material": _DEFAULTS.board_type,
     "show_upper_board": False,
     "show_lower_board": False,
     "anchor_enabled": False,
@@ -145,10 +144,10 @@ DEFAULT_ROW = {
     "anchor_count": "1",
     "anchor_type": "M型",
     "anchor_length_mm": "230",
-    "anchor_material": "310",
-    "thread_spec": "M10",
-    "pin_diameter_mm": "8",
-    "hose_spec": "32",
+    "anchor_material": _DEFAULTS.anchor_material,
+    "thread_spec": _DEFAULTS.thread_spec,
+    "pin_diameter_mm": f"{_DEFAULTS.pin_diameter_mm:g}",
+    "hose_spec": _DEFAULTS.hose_spec,
     "embedment_depth_mm": "50",
     "bolt_exposure_mm": "",
     "source_note": AUTOMATIC,
@@ -221,7 +220,7 @@ def automatic_fields(values: dict[str, str | bool]) -> list[str]:
 
 
 def _insert_anchor_note(values: dict[str, str | bool]) -> str:
-    return INSERT_ANCHOR_NOTE if values["anchor_enabled"] and values["anchor_type"] in INSERT_ANCHOR_LABELS else ""
+    return _AUTOMATIC.insert_note if values["anchor_enabled"] and values["anchor_type"] in INSERT_ANCHOR_LABELS else ""
 
 
 def legacy_source_note(values: dict[str, str | bool]) -> str:
@@ -236,25 +235,26 @@ def legacy_source_note(values: dict[str, str | bool]) -> str:
 
 def legacy_automatic_fields(values: dict[str, str | bool]) -> list[str]:
     """Recognize older preset values while keeping custom values explicit."""
+    menus = default_rules().menus
     presets = {
         "structure_type": ("折叠", "半折叠", "折叠模块", "半折叠模块"),
         "board_material": ("8厘", "9厘", "8厘夹板", "9厘夹板"),
-        "anchor_material": ANCHOR_MATERIALS,
+        "anchor_material": menus.anchor_materials,
         "hose_spec": ("25", "32", "25胶管", "32胶管"),
-        "anchor_length_mm": ((*anchor_length_options(str(values["anchor_type"])), "230")
+        "anchor_length_mm": ((*anchor_length_options(str(values["anchor_type"]), menus=menus), "230")
                              if values["anchor_type"] != AnchorType.WELDED_DIAMOND else ()),
     }
     automatic = automatic_fields(values)
     return [key for key in AUTOMATIC_FIELDS if key in automatic or str(values[key]) in presets.get(key, ())]
 
 
-def anchor_length_options(anchor_type: str) -> tuple[str, ...]:
+def anchor_length_options(anchor_type: str, *, menus: Menus = _MENUS) -> tuple[str, ...]:
     if anchor_type in INSERT_ANCHOR_LABELS:
-        return tuple(map(str, INSERT_ANCHOR_LENGTHS + M_ANCHOR_LENGTHS))
+        return tuple(map(str, dict.fromkeys((*menus.insert_anchor_lengths_mm, *menus.m_anchor_lengths_mm))))
     if anchor_type in (AnchorType.M_SHAPE, AnchorType.WELDED_M):
-        return tuple(map(str, M_ANCHOR_LENGTHS))
+        return tuple(map(str, menus.m_anchor_lengths_mm))
     if anchor_type == AnchorType.DIAMOND.value:
-        return tuple(map(str, DIAMOND_ANCHOR_LENGTHS))
+        return tuple(map(str, menus.diamond_anchor_lengths_mm))
     return ()
 
 
@@ -333,13 +333,15 @@ def _automatic_anchor_length(values: dict[str, str | bool], length: float | None
     if anchor_type == AnchorType.WELDED_DIAMOND:
         return ""
     if pin_length:
-        limit = height - 50
-        return next((size for size in anchor_length_options(anchor_type)
-                     if int(size) <= limit or isclose(int(size), limit, rel_tol=0, abs_tol=1e-9)), "")
+        limit = height - _AUTOMATIC.pin_allowance_mm
+        sizes = _MENUS.m_anchor_lengths_mm if anchor_type == AnchorType.M_SHAPE else _MENUS.diamond_anchor_lengths_mm
+        selected = max((size for size in sizes if size <= limit or isclose(size, limit, rel_tol=0, abs_tol=1e-9)),
+                       default=None)
+        return str(selected) if selected is not None else ""
     if anchor_type in INSERT_ANCHOR_LABELS:
-        target = round(height - 50, 2)
-        if target < 250:
-            target = next((size for size in M_ANCHOR_LENGTHS if size <= target), target)
+        target = round(height - _AUTOMATIC.insert_allowance_mm, 2)
+        if target < _AUTOMATIC.insert_standard_length_below_mm:
+            target = max((size for size in _MENUS.m_anchor_lengths_mm if size <= target), default=target)
     elif front_taper:
         target = round(height - 60, 2)
     else:
@@ -365,13 +367,16 @@ def resolve_automatic_values(
         value = (fallback or {}).get(key)
         defaults[key] = str(value if value not in ("", AUTOMATIC, None) else DEFAULT_ROW[key])
     suggestions = {
-        "structure_type": "半折叠" if length is not None and length > 600 else "折叠",
-        "board_material": defaults["board_material"] if density is None else ("8厘" if density <= 192 else "9厘"),
+        "structure_type": "半折叠" if length is not None and length > _AUTOMATIC.half_fold_above_mm else "折叠",
+        "board_material": (defaults["board_material"] if density is None else
+                           _AUTOMATIC.board_at_or_below if density <= _AUTOMATIC.board_density_at_most_kg_m3
+                           else _AUTOMATIC.board_above),
         "anchor_material": (
-            ("310" if grade >= 1430 else "304")
+            (_AUTOMATIC.anchor_material_at_or_above if grade >= _AUTOMATIC.anchor_grade_at_least
+             else _AUTOMATIC.anchor_material_below)
             if grade is not None else defaults["anchor_material"]
         ),
-        "hose_spec": {"M10": "32", "M8": "25"}.get(thread, defaults["hose_spec"]),
+        "hose_spec": _AUTOMATIC.hose_by_thread.get(thread, defaults["hose_spec"]),
         "source_note": "；".join(filter(None, (
             standard_taper_label(str(values["taper_type"])) if values["taper_enabled"] else "",
             _anchor_remark(values),
@@ -498,7 +503,7 @@ def build_standard_row(
         board_exists=bool(values["board_exists"]),
         material=str(values["material"]),
         production_quantity=_integer(str(values["production_quantity"]), "模块数量", module_id),
-        board_material=_board_material_value(str(values["board_material"]).strip() or "9厘"),
+        board_material=_board_material_value(str(values["board_material"]).strip() or _DEFAULTS.board_type),
         density_kg_m3=_optional_number(str(values["density_kg_m3"]), "容重", module_id),
         source_note=str(values["source_note"]).strip(),
         board_face_profile=board_face_profile,

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
+from functools import cache
 
 from pathlib import Path
 
 import ezdxf
 from ezdxf.addons.importer import Importer
 from ezdxf.enums import TextEntityAlignment
+
+from refracdraft.rules import active_rules, rule_file_path
 
 from refracdraft.drawing.layout import (
     DETAIL_LINE_SPACING,
@@ -274,6 +277,18 @@ def _add_view(msp, view: ViewDrawing, origin: tuple[float, float], module_id: st
     ).set_placement(label_point, align=alignment)
 
 
+@cache
+def _custom_frame_source(path: Path) -> ezdxf.document.Drawing:
+    try:
+        doc = ezdxf.readfile(path)
+    except (OSError, ezdxf.DXFError) as exc:
+        raise ValueError(f"rules.toml 的 drawing.frame_dxf 无法读取：{path} · {exc}") from exc
+    for name in ("图框-A4", "标题栏"):
+        if name not in doc.blocks:
+            raise ValueError(f"rules.toml 的 drawing.frame_dxf 缺少 {name} 块：{path}")
+    return doc
+
+
 def build_dxf_document(
     document: DrawingDocument, reference_dxf: str | Path | None = None,
     *, page_indices: Collection[int] | None = None,
@@ -301,10 +316,12 @@ def build_dxf_document(
     source = reference_document
     if source is None and reference_dxf and Path(reference_dxf).exists():
         source = ezdxf.readfile(reference_dxf)
-    if source is not None:
-        importer = Importer(source, doc)
+    custom_frame = active_rules().drawing.frame_dxf
+    frame_source = _custom_frame_source(rule_file_path(custom_frame)) if custom_frame else source
+    if frame_source is not None:
+        importer = Importer(frame_source, doc)
         for block_name in ("图框-A4", "标题栏"):
-            if block_name in source.blocks:
+            if block_name in frame_source.blocks:
                 importer.import_block(block_name, rename=False)
         importer.finalize()
     for denominator in {page.scale_denominator for page, _origin in pages} or {MODEL_SCALE}:

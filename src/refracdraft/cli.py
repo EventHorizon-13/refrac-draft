@@ -5,15 +5,14 @@ import json
 from pathlib import Path
 
 from refracdraft.domain.models import Project
-from refracdraft.drawing.generator import DrawingGenerator
-from refracdraft.exporters.dxf import export_dxf
-from refracdraft.exporters.pdf import export_pdf
-from refracdraft.importers.excel import import_project_xlsx
 from refracdraft.reference.library import ReferenceLibrary
+from refracdraft.rules import RuleConfigError, active_rules
 
 
 def _load_project(path: Path) -> Project:
     if path.suffix.lower() in {".xlsx", ".xlsm"}:
+        from refracdraft.importers.excel import import_project_xlsx
+
         return import_project_xlsx(path)
     return Project.model_validate_json(path.read_text(encoding="utf-8"))
 
@@ -37,6 +36,14 @@ def main() -> None:
         args.output.write_text(json.dumps(library.board_face_catalog(), ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"模板目录已写入: {args.output}")
         return
+
+    try:
+        active_rules()
+    except RuleConfigError as exc:
+        parser.error(str(exc))
+    from refracdraft.drawing.generator import DrawingGenerator
+    from refracdraft.exporters.dxf import export_dxf
+    from refracdraft.exporters.pdf import export_pdf
 
     project = _load_project(args.input)
     library = ReferenceLibrary(args.reference_dxf) if args.reference_dxf.exists() else None

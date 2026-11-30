@@ -463,7 +463,7 @@ def test_diamond_side_anchor_uses_expansion_face_profile():
     symbol_min_y = min(point[1] for point in symbol_points)
     symbol_max_y = max(point[1] for point in symbol_points)
     assert symbol_min_x == pytest.approx(50.0)
-    assert symbol_max_y - symbol_min_y == pytest.approx(220.0)
+    assert symbol_max_y - symbol_min_y == pytest.approx(anchor.length_mm)
     assert side_view.anchor_points == ()
     assert set(side_view.anchor_symbol_colors) == {7}
     assert "CONTINUOUS" in side_view.anchor_symbol_linetypes

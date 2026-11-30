@@ -8,11 +8,11 @@ from typing import Any
 from openpyxl import load_workbook
 
 from refracdraft.domain.models import (
-    AnchorParameters, BoardFaceFeature, BoardFaceProfile, BoardParameters, CutFace, GeometryType, LayoutMode,
+    AnchorParameters, AnchorType, BoardFaceFeature, BoardFaceProfile, BoardParameters, CutFace, GeometryType, LayoutMode,
     ModuleParameters, Project,
 )
 from refracdraft.standard_sheet import (
-    AUTOMATIC, AUTOMATIC_FALLBACK_KEYS, AUTOMATIC_SHEET, COLUMN_SPECS, DEFAULT_ROW, EXCEL_EMPTY_FIELDS,
+    ANCHOR_TYPE_BY_LABEL, AUTOMATIC, AUTOMATIC_FALLBACK_KEYS, AUTOMATIC_SHEET, COLUMN_SPECS, DEFAULT_ROW, EXCEL_EMPTY_FIELDS,
     EXCEL_KEEP_EMPTY, PROFILE_COLUMNS,
     PROFILE_SHEET, STANDARD_LINK_VERSION, automatic_fields, build_standard_row, legacy_automatic_fields,
     legacy_source_note,
@@ -62,6 +62,7 @@ FIELD_ALIASES = {
         "module_id": {"模块编号", "编号", "型号", "模块型号"},
         "exists": {"是否有锚固件", "有无锚固件"},
         "anchor_type": {"锚固件类型", "锚固件形式", "锚固件", "类型"},
+        "custom_type_label": {"自定义锚固件名称"},
         "material": {"锚固件材质", "材质"},
         "thread_spec": {"螺纹规格", "规格", "螺纹"},
         "diameter_mm": {"直径", "锚固件直径"},
@@ -198,7 +199,12 @@ def _normalize_row(row: dict[str, Any], group: str) -> dict[str, Any]:
                        "diameter_mm", "length_mm", "embedment_depth_mm", "bolt_exposure_mm", "count", "edge_offset_mm"}:
             value = _number(value)
         elif field in {"geometry_type", "structure_type", "anchor_type", "layout_mode", "opening_mode"}:
-            value = _enum_value(field, value)
+            label = value.strip() if field == "anchor_type" and isinstance(value, str) else ""
+            if label != AnchorType.CUSTOM and ANCHOR_TYPE_BY_LABEL.get(label) == AnchorType.CUSTOM:
+                normalized["custom_type_label"] = label
+                value = AnchorType.CUSTOM
+            else:
+                value = _enum_value(field, value)
         elif field in {"positions", "custom_opening"} and isinstance(value, str):
             value = json.loads(value) if value.strip().startswith("[") else value
         normalized[field] = value

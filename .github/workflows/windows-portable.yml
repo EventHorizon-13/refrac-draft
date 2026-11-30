@@ -37,6 +37,7 @@ jobs:
           --name RefracDraft --paths src
           --add-data "references:references"
           --add-data "assets:assets"
+          --add-data "src/refracdraft/default_rules.toml:refracdraft"
           --add-data "examples/b2_positive_tap.json:examples"
           --collect-data reportlab
           --collect-submodules ezdxf

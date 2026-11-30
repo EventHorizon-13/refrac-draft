@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "refrac-draft"
-version = "0.3.9"
+version = "0.4.0b1"
 description = "Parameter-driven 2D refractory module manufacturing drawing generator"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,6 +31,9 @@ refrac-draft-standard-gui = "refracdraft.standard_app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+refracdraft = ["default_rules.toml"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
