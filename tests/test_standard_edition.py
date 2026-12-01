@@ -1644,3 +1644,22 @@ def test_project_title_block_overrides_survive_json_and_generation(tmp_path):
                  if entity.dxf.name == "标题栏")
     assert title.get_attrib_text("图名") == "试验图"
     assert title.get_attrib_text("设计") == "测试"
+
+
+def test_title_block_plot_materializes_editable_attributes_only_in_plot_copy(tmp_path):
+    module = build_standard_module(None, StandardModuleValues("S1", 300, 300, 230))
+    project = Project(modules=[module], metadata={"title_block_fields": {"制图": "测试", "图名": "标题测试", "图号": "TEST-42"}})
+    drawing = DrawingGenerator().generate(project)
+    source = export_dxf(drawing, tmp_path / "title-source.dxf", "references/示例.dxf")
+    plotted = _single_page_dxf(source, 0, tmp_path / "title-plot.dxf", True)
+    original = ezdxf.readfile(source)
+    original_title = next(e for e in original.modelspace().query("INSERT") if e.dxf.name == "标题栏")
+    plot_doc = ezdxf.readfile(plotted)
+    plotted_title = next(e for e in plot_doc.modelspace().query("INSERT") if e.dxf.name == "标题栏")
+    assert not plotted_title.attribs
+    for tag, value in project.metadata.title_block_fields.items():
+        attribute = original_title.get_attrib(tag)
+        assert attribute.dxf.text == value
+        text = next(e for e in plot_doc.modelspace().query("TEXT") if e.dxf.text == value)
+        assert text.dxf.insert.isclose(attribute.dxf.insert)
+        assert text.dxf.height == pytest.approx(attribute.dxf.height)

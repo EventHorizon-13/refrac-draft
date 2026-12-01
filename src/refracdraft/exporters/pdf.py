@@ -349,6 +349,17 @@ def _write_shx_page_dxf(
             continue
         for text in block.query("MTEXT"):
             text.convert_rotation_to_text_direction()
+    # Some SHX plot backends do not draw attached INSERT attributes. Convert
+    # only the title-block attributes in the temporary plot document to TEXT.
+    # The deliverable DXF retains the original editable ATTRIB entities.
+    from ezdxf.explode import attrib_to_text
+    for title in msp.query("INSERT"):
+        if title.dxf.name != "标题栏":
+            continue
+        for attribute in title.attribs:
+            if attribute.dxf.text.strip() and not attribute.is_invisible:
+                msp.add_entity(attrib_to_text(attribute.copy()))
+        title.delete_all_attribs()
     _apply_shx_text_style(doc, has_bigfont)
     _normalize_title_fonts(doc)
     target.parent.mkdir(parents=True, exist_ok=True)

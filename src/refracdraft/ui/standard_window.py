@@ -10,6 +10,7 @@ from multiprocessing import get_context
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from tempfile import TemporaryDirectory
+import json
 import re
 
 from PySide6.QtCore import (
@@ -1003,6 +1004,7 @@ class StandardWindow(MainWindow):
         self._redo_stack: list[TableState] = []
         self._history_state: TableState | None = None
         super().__init__()
+        self._apply_remembered_title_fields()
         self.resize(1280, 760)
         self._theme_timer = QTimer(self)
         self._theme_timer.setSingleShot(True)
@@ -1411,12 +1413,25 @@ class StandardWindow(MainWindow):
         self._update_full_window_button()
         QTimer.singleShot(0, self.preview.fit_current)
 
+    def _remembered_title_fields(self) -> dict[str, str]:
+        try:
+            data = json.loads(self._settings.value("title_block/fields", "{}", type=str))
+        except (TypeError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {key: value for key, value in data.items() if key in TITLE_BLOCK_FIELDS and isinstance(value, str) and value.strip()}
+
+    def _apply_remembered_title_fields(self) -> None:
+        fields = {**self._remembered_title_fields(), **self.project.metadata.title_block_fields}
+        self.project.metadata = self.project.metadata.model_copy(update={"title_block_fields": fields})
+
     def _edit_title_block(self) -> None:
         dialog = QDialog(self)
         dialog.setWindowTitle("标题栏属性")
         dialog.setMinimumWidth(640)
         layout = QVBoxLayout(dialog)
-        hint = QLabel("留空保留原有默认值；自定义值随项目保存。")
+        hint = QLabel("标题栏属性自动记忆，新建项目沿用上次设置；留空使用原有默认值。")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         grid = QGridLayout()
@@ -1425,6 +1440,7 @@ class StandardWindow(MainWindow):
         for index, name in enumerate(TITLE_BLOCK_FIELDS):
             row, side = divmod(index, 2)
             edit = QLineEdit(fields.get(name, ""))
+            edit.setObjectName("titleField_" + name)
             label = QLabel(name)
             label.setBuddy(edit)
             grid.addWidget(label, row, side * 2)
@@ -1434,16 +1450,27 @@ class StandardWindow(MainWindow):
         grid.setColumnStretch(3, 1)
         layout.addLayout(grid)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确定")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+        refresh = False
         if dialog.exec() == QDialog.DialogCode.Accepted:
             updated = {key: value for key, value in fields.items() if key not in TITLE_BLOCK_FIELDS}
             updated.update({key: edit.text().strip() for key, edit in edits.items() if edit.text().strip()})
+            self._settings.setValue("title_block/fields", json.dumps(
+                {key: value for key, value in updated.items() if key in TITLE_BLOCK_FIELDS}, ensure_ascii=False))
+            self._settings.sync()
             if updated != fields:
                 self.project.metadata = self.project.metadata.model_copy(update={"title_block_fields": updated})
                 self._mark_preview_stale()
+                refresh = self.drawing_document is not None
         dialog.deleteLater()
+        if refresh:
+            self.generate()
+        else:
+            self.statusBar().showMessage("标题栏属性将在生成预览时应用。")
 
     def _show_about(self) -> None:
         dialog = AboutDialog(self)
@@ -2142,6 +2169,7 @@ class StandardWindow(MainWindow):
         previous = self.project
         super().import_excel()
         if self.project is not previous:
+            self._apply_remembered_title_fields()
             self._saved_snapshot = None
 
     def new_project(self) -> None:
@@ -2156,6 +2184,7 @@ class StandardWindow(MainWindow):
             if choice == QMessageBox.StandardButton.Save and not self.save_json():
                 return
         self.project = Project()
+        self._apply_remembered_title_fields()
         self.drawing_document = None
         self._focused_module_id = None
         self._reset_preview_pdf()
