@@ -2451,6 +2451,32 @@ class StandardWindow(MainWindow):
                 rollback.pop_all()
         self._saved_snapshot = self._project_snapshot()
 
+    def _offer_open_export(self, path: Path, *, directory: bool = False) -> None:
+        """Offer to open the actual exported file or its working directory."""
+        kind = "工作目录" if directory else "文件"
+        title = "完整项目已导出" if directory else f"{path.suffix[1:].upper()} 已导出"
+        dialog = QMessageBox(QMessageBox.Icon.Information, "导出完成",
+                             f"{title}。是否打开{kind}？",
+                             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+        dialog.setTextFormat(Qt.TextFormat.PlainText)
+        dialog.setInformativeText(str(path.absolute()))
+        dialog.button(QMessageBox.StandardButton.Yes).setText("打开" + kind)
+        dialog.button(QMessageBox.StandardButton.No).setText("关闭")
+        dialog.setDefaultButton(QMessageBox.StandardButton.Yes)
+        dialog.setEscapeButton(QMessageBox.StandardButton.No)
+        if dialog.exec() == QMessageBox.StandardButton.Yes:
+            self._open_export_target(path, directory=directory)
+
+    def _open_export_target(self, path: Path, *, directory: bool = False) -> None:
+        kind = "工作目录" if directory else "文件"
+        exists = path.is_dir() if directory else path.is_file()
+        if not exists:
+            QMessageBox.warning(self, "无法打开" + kind, f"路径不存在：\n{path}")
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.absolute()))):
+            QMessageBox.warning(self, "无法打开" + kind,
+                                f"导出已完成，但系统无法打开{kind}：\n{path}")
+
     def export_dxf_file(self) -> None:
         if self._drawing_dirty or not self.drawing_document:
             self.generate()
@@ -2473,9 +2499,11 @@ class StandardWindow(MainWindow):
         except Exception as exc:
             progress.hide()
             QMessageBox.critical(self, "DXF 导出失败", str(exc))
+            return
         finally:
             progress.hide()
             progress.deleteLater()
+        self._offer_open_export(path)
 
     def export_pdf_file(self) -> None:
         if self._drawing_dirty or not self.drawing_document:
@@ -2506,9 +2534,11 @@ class StandardWindow(MainWindow):
         except Exception as exc:
             progress.hide()
             QMessageBox.critical(self, "PDF 导出失败", str(exc))
+            return
         finally:
             progress.hide()
             progress.deleteLater()
+        self._offer_open_export(path)
 
     def export_project_file(self) -> None:
         self._save_output_settings()
@@ -2549,9 +2579,11 @@ class StandardWindow(MainWindow):
         except Exception as exc:
             progress.hide()
             QMessageBox.critical(self, "完整项目导出失败", str(exc))
+            return
         finally:
             progress.hide()
             progress.deleteLater()
+        self._offer_open_export(path.parent, directory=True)
 
     def _preview_page_step(self, step: int) -> None:
         if not self.drawing_document:

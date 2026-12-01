@@ -277,6 +277,28 @@ def main() -> None:
                 window._settings = real_settings
                 window.project = Project()
                 window._saved_snapshot = window._project_snapshot()
+            # Exercise the export success dialog without launching a desktop app.
+            from unittest.mock import patch
+            from PySide6.QtWidgets import QMessageBox
+            with TemporaryDirectory(prefix="refracdraft-export-prompt-") as prompt_dir:
+                target_dir = Path(prompt_dir)
+                targets = [(target_dir / "test.dxf", False),
+                           (target_dir / "test.pdf", False), (target_dir, True)]
+                for target, directory in targets:
+                    if not directory:
+                        target.touch()
+                    for answer in (QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No):
+                        def respond():
+                            dialog = app.activeModalWidget()
+                            if isinstance(dialog, QMessageBox):
+                                dialog.button(answer).click()
+                        with patch.object(window, "_open_export_target") as opener:
+                            QTimer.singleShot(0, respond)
+                            window._offer_open_export(target, directory=directory)
+                            if answer == QMessageBox.StandardButton.Yes:
+                                opener.assert_called_once_with(target, directory=directory)
+                            else:
+                                opener.assert_not_called()
             about = AboutDialog(window)
             from refracdraft.updater import can_install
             if getattr(sys, "frozen", False) and not can_install():
