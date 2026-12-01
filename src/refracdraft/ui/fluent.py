@@ -130,7 +130,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {muted}; background: {header}; }}
         QLineEdit[cellEditor="true"] {{
             min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {accent};
-            background: {selection}; color: {text}; selection-background-color: {selection}; selection-color: {text};
+            background: {selection}; color: {text}; selection-background-color: {accent}; selection-color: {on_accent};
         }}
         QPushButton#boardFaceProfileButton {{ min-height: 0; padding: 1px 4px; margin: 2px 4px; }}
         QPushButton#previewFullWindowButton {{ padding-left: 2px; padding-right: 2px; }}

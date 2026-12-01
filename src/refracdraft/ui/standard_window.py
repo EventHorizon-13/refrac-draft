@@ -2420,13 +2420,14 @@ class StandardWindow(MainWindow):
             font_directory = self._pdf_font_directory()
             label = path.stem if self.print_filename_check.isChecked() else ""
             same_label = label == self.drawing_document.filename_label
+            reuse_pdf = same_label and self._preview_pdf is not None and self._preview_pdf[0] == font_directory
             with self._paired_export(path) as staged:
-                if same_label and self._preview_pdf is not None and self._preview_pdf[0] == font_directory:
+                if reuse_pdf:
                     progress.update_stage("正在保存预览 PDF…", progress.bar.maximum() - 1)
                     staged.write_bytes(self._preview_pdf[1])
                 else:
                     self._render_pdf(staged, font_directory, progress, filename_label=label)
-            if same_label and self._preview_pdf is None:
+            if same_label and not reuse_pdf:
                 self._reset_preview_pdf((font_directory, path.read_bytes()))
                 self._show_selected_page(self.page_spin.value())
             progress.finish("PDF 和 JSON 已导出")
@@ -2471,6 +2472,7 @@ class StandardWindow(MainWindow):
                 )
 
             _run_background(progress, work)
+            self._saved_snapshot = self._project_snapshot()
             progress.finish("完整项目已导出")
             self.statusBar().showMessage(f"完整项目已导出到：{path.parent}")
         except Exception as exc:

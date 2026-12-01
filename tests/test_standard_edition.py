@@ -1631,10 +1631,16 @@ def test_versioned_excel_preserves_taper_geometry_across_label_correction(tmp_pa
     assert import_project_xlsx(path).modules[0].geometry_type == GeometryType.SIDE_TAPER
 
 
-def test_project_title_block_overrides_survive_json_and_generation():
-    project = Project(metadata={"title_block_fields": {"图名": "试验图", "设计": "测试"}})
+def test_project_title_block_overrides_survive_json_and_generation(tmp_path):
+    module = build_standard_module(None, StandardModuleValues("S1", 300, 300, 230))
+    project = Project(modules=[module], metadata={"title_block_fields": {"图名": "试验图", "设计": "测试"}})
     restored = Project.model_validate_json(project.model_dump_json())
     assert restored.metadata.title_block_fields == project.metadata.title_block_fields
     assert Project.model_validate_json("{}").metadata.title_block_fields == {}
     document = DrawingGenerator().generate(restored)
     assert dict(document.title_block_fields) == {"图名": "试验图", "设计": "测试"}
+    output = export_dxf(document, tmp_path / "title.dxf", "references/示例.dxf")
+    title = next(entity for entity in ezdxf.readfile(output).modelspace().query("INSERT")
+                 if entity.dxf.name == "标题栏")
+    assert title.get_attrib_text("图名") == "试验图"
+    assert title.get_attrib_text("设计") == "测试"
