@@ -289,6 +289,8 @@ class ParameterDelegate(QStyledItemDelegate):
             editor.setMaxLength(180)
         editor.setAutoFillBackground(True)
         editor.setProperty("cellEditor", True)
+        if not self.parent().property("systemContrast"):
+            editor.setFrame(False)
         if spec.kind == "number":
             validator_type = OptionalNumberValidator if spec.key in OPTIONAL_ANCHOR_FIELDS else QDoubleValidator
             validator = validator_type(0.0, 1_000_000.0, 2, editor)
@@ -375,13 +377,42 @@ class ParameterDelegate(QStyledItemDelegate):
         dark = option.palette.base().color().lightness() < 128
         return QColor("#ffb0b0" if dark else "#a4262c")
 
+    def _paint_cell_text(self, painter, option, index) -> None:
+        styled = QStyleOptionViewItem(option)
+        self.initStyleOption(styled, index)
+        rect = styled.rect.adjusted(4, 0, -4, 0)
+        if COLUMN_SPECS[index.column()].options:
+            rect.setRight(min(rect.right(), _preset_button_rect(styled.rect).left() - 2))
+        if not rect.isValid():
+            return
+        painter.save()
+        painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
+        painter.setFont(styled.font)
+        painter.setPen(styled.palette.color(QPalette.ColorRole.HighlightedText))
+        text = " ".join(styled.text.splitlines())
+        text = painter.fontMetrics().elidedText(text, styled.textElideMode, rect.width())
+        painter.drawText(rect, int(styled.displayAlignment), text)
+        painter.restore()
+
+    def _paint_cell_focus(self, painter, option) -> None:
+        if option.state & QStyle.StateFlag.State_HasFocus:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            painter.setPen(QPen(option.palette.color(QPalette.ColorRole.Accent), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(option.rect.adjusted(0, 0, -1, -1))
+            painter.restore()
+
     def _paint_note(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         styled = QStyleOptionViewItem(option)
         self.initStyleOption(styled, index)
         text = " ".join(styled.text.splitlines())
         labels = tuple(TAPER_LABEL_PATTERN.finditer(text))
         if not labels:
-            super().paint(painter, option, index)
+            if styled.state & QStyle.StateFlag.State_Selected and not self.parent().property("systemContrast"):
+                self._paint_cell_text(painter, option, index)
+            else:
+                super().paint(painter, option, index)
             return
         widget = self.parent()
         style = widget.style()
@@ -389,7 +420,8 @@ class ParameterDelegate(QStyledItemDelegate):
         rect.setRight(min(rect.right(), _preset_button_rect(styled.rect).left() - 2))
         rect.adjust(3, 0, 0, 0)
         styled.text = ""
-        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, styled, painter, widget)
+        if not (styled.state & QStyle.StateFlag.State_Selected and not widget.property("systemContrast")):
+            style.drawControl(QStyle.ControlElement.CE_ItemViewItem, styled, painter, widget)
         layout = QTextLayout(text, styled.font)
         text_option = QTextOption()
         text_option.setWrapMode(QTextOption.WrapMode.NoWrap)
@@ -464,15 +496,18 @@ class ParameterDelegate(QStyledItemDelegate):
                     x, y = indicator.x(), indicator.y()
                     painter.drawLine(QPointF(x + 4, y + 8), QPointF(x + 7, y + 11))
                     painter.drawLine(QPointF(x + 7, y + 11), QPointF(x + 12, y + 5))
-            if option.state & QStyle.StateFlag.State_HasFocus:
-                painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-                painter.setPen(option.palette.color(QPalette.ColorRole.Accent))
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawRect(option.rect.adjusted(0, 0, -1, -1))
+            self._paint_cell_focus(painter, option)
             painter.restore()
             return
+        custom_selection = bool(option.state & QStyle.StateFlag.State_Selected) and not self.parent().property("systemContrast")
+        if custom_selection:
+            # The native Windows item painter adds a rounded focus/highlight frame.
+            # Draw the same flat selection as the checkbox path instead.
+            painter.fillRect(option.rect, background)
         if spec.key == "source_note":
             self._paint_note(painter, option, index)
+        elif custom_selection:
+            self._paint_cell_text(painter, option, index)
         else:
             super().paint(painter, option, index)
         if spec.options:
@@ -482,6 +517,8 @@ class ParameterDelegate(QStyledItemDelegate):
             self.parent().style().drawPrimitive(
                 QStyle.PrimitiveElement.PE_IndicatorArrowDown, button, painter, self.parent()
             )
+        if custom_selection:
+            self._paint_cell_focus(painter, option)
 
 
 class ParameterTable(QTableWidget):

@@ -131,10 +131,10 @@ def main() -> None:
     from pathlib import Path
 
     freeze_support()
-    from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt
-    from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QInputMethodEvent, QKeyEvent, QMouseEvent, QPalette, QWheelEvent
+    from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt
+    from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QInputMethodEvent, QKeyEvent, QMouseEvent, QPainter, QPalette, QWheelEvent
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyleOptionViewItem, QWidget
+    from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOptionViewItem, QWidget
 
     from refracdraft.app import _check_rules, _smoke_test
 
@@ -272,6 +272,26 @@ def main() -> None:
                 raise ValueError("B2 示例未生成单个模块行")
             row = window.rows[0]
             table = window.parameter_table
+            if not table.property("systemContrast"):
+                for key in ("length_mm", "module_id", "taper_enabled"):
+                    column = COLUMN_INDEX[key]
+                    image = QImage(96, 28, QImage.Format.Format_RGB32)
+                    image.fill(Qt.GlobalColor.magenta)
+                    option = QStyleOptionViewItem()
+                    option.initFrom(table)
+                    option.rect = QRect(0, 0, 96, 28)
+                    option.palette = table.palette()
+                    option.widget = table
+                    option.state |= QStyle.StateFlag.State_Selected | QStyle.StateFlag.State_HasFocus
+                    painter = QPainter(image)
+                    try:
+                        table.itemDelegate().paint(painter, option, table.model().index(row, column))
+                    finally:
+                        painter.end()
+                    if image.pixelColor(1, 1) != table.palette().highlight().color():
+                        raise ValueError(f"{key} 选中背景不是统一的平面色")
+                    if image.pixelColor(0, 0) != table.palette().accent().color():
+                        raise ValueError(f"{key} 选中边框不是统一的直角强调色")
             window.resize(800, 580)
             app.processEvents()
             if window.size().width() > 800 or window.size().height() > 580:

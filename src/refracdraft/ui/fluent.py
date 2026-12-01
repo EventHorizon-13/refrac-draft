@@ -128,8 +128,8 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         }}
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {accent}; }}
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {muted}; background: {header}; }}
-        QLineEdit[cellEditor="true"] {{
-            min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {accent};
+        QLineEdit[cellEditor="true"], QLineEdit[cellEditor="true"]:focus {{
+            min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {accent}; outline: none;
             background: {selection}; color: {text}; selection-background-color: {accent}; selection-color: {on_accent};
         }}
         QPushButton#boardFaceProfileButton {{ min-height: 0; padding: 1px 4px; margin: 2px 4px; }}
@@ -143,7 +143,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
             selection-color: {text};
         }}
         QTableWidget#moduleParameterTable::item:selected {{ background: {selection}; color: {text}; border: 0; border-radius: 0; }}
-        QTableWidget#moduleParameterTable::item:selected:focus {{ border: 1px solid {accent}; }}
+        QTableWidget#moduleParameterTable::item:focus {{ outline: none; }}
         QTableWidget#moduleParameterTable QHeaderView::section {{
             padding: 4px 5px; background: {header}; color: {text}; font-weight: 600;
             border: 0; border-right: 1px solid {grid}; border-bottom: 1px solid {stroke};
