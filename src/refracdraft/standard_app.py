@@ -117,6 +117,22 @@ def _smoke_test_welded_output(window) -> None:
     QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualItemRect(module_cell).center())
     if window.page_spin.value() != 2 or window.preview._highlighted_module != "W2":
         raise ValueError("点击编号未跳到 1:20 图页并高亮对应模块")
+    length_column = COLUMN_INDEX["length_mm"]
+    for row, column, page, module in ((0, length_column, 1, "W1"),
+                                       (1, length_column, 2, "W2"),
+                                       (0, COLUMN_INDEX["taper_enabled"], 1, "W1")):
+        cell = table.item(row, column)
+        table.scrollToItem(cell)
+        QApplication.processEvents()
+        rect = table.visualItemRect(cell)
+        point = rect.center() if column == length_column else rect.topLeft() + type(rect.center())(3, rect.height() // 2)
+        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        if window.page_spin.value() != page or window.preview._highlighted_module != module:
+            raise ValueError("非编号单元格未定位对应模块")
+    table.setCurrentCell(0, length_column)
+    QTest.keyClick(table, Qt.Key.Key_Down)
+    if window.page_spin.value() != 2 or window.preview._highlighted_module != "W2":
+        raise ValueError("键盘移动单元格未跨页定位模块")
     window.page_spin.setValue(1)
     QApplication.processEvents()
     preview = window.preview

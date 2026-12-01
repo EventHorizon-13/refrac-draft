@@ -1144,7 +1144,7 @@ class StandardWindow(MainWindow):
         table.itemChanged.connect(self._table_item_changed)
         table.currentCellChanged.connect(self._current_cell_changed)
         table.cellClicked.connect(self._locate_module_from_table)
-        table.horizontalHeaderItem(COLUMN_INDEX["module_id"]).setToolTip("点击编号可定位到图纸中的对应模块")
+        table.horizontalHeaderItem(COLUMN_INDEX["module_id"]).setToolTip("选中任意参数单元格可定位到对应模块")
         table.changed.connect(self._table_bulk_changed)
         table.rowsRequired.connect(self._ensure_row_count)
         parameter_layout.addWidget(table)
@@ -1605,6 +1605,7 @@ class StandardWindow(MainWindow):
         if not 0 <= row < len(self._row_bases):
             return
         self.parameter_table.setCurrentCell(row, COLUMN_INDEX["module_id"])
+        self._locate_module_from_table(row, PROFILE_COLUMN)
         values = self._sheet_values(row)
         try:
             length, thickness = standard_board_face_bounds(values)
@@ -2053,10 +2054,9 @@ class StandardWindow(MainWindow):
 
     def _current_cell_changed(self, current_row: int, _current_column: int,
                               _previous_row: int, _previous_column: int) -> None:
-        if current_row < 0 or current_row >= self.parameter_table.rowCount():
+        if self._updating_table or current_row < 0 or current_row >= self.parameter_table.rowCount():
             return
-        module_id = self._cell_text(current_row, "module_id") or f"第 {current_row + 1} 行"
-        self.statusBar().showMessage(f"当前模块：{module_id}")
+        self._locate_module_from_table(current_row, _current_column)
 
     def _module_page(self, module_id: str | None) -> int | None:
         if self.drawing_document and module_id:
@@ -2066,16 +2066,18 @@ class StandardWindow(MainWindow):
         return None
 
     def _locate_module_from_table(self, row: int, column: int) -> None:
-        if column != COLUMN_INDEX["module_id"]:
-            return
-        if QApplication.keyboardModifiers() != Qt.KeyboardModifier.NoModifier:
+        if self._updating_table or not 0 <= row < self.parameter_table.rowCount():
             return
         module_id = self._cell_text(row, "module_id").strip()
+        self._focused_module_id = module_id or None
+        if not self.drawing_document:
+            self.statusBar().showMessage(f"当前模块：{module_id or row + 1}")
+            return
         page = self._module_page(module_id)
         if page is None:
+            self.preview.highlight_module(None)
             self.statusBar().showMessage("当前预览没有此模块，请先生成或更新预览。")
             return
-        self._focused_module_id = module_id
         self.preview.highlight_module(module_id)
         self.page_spin.setValue(page)
         self.statusBar().showMessage(f"模块 {module_id} · 第 {page} 页")
