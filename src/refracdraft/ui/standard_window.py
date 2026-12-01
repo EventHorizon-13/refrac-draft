@@ -714,6 +714,7 @@ class ParameterTable(QTableWidget):
                         else Qt.CheckState.Checked
                     )
                     item.setCheckState(next_state)
+                    self.cellClicked.emit(target.row(), target.column())
                     event.accept()
                     return
         super().mousePressEvent(event)

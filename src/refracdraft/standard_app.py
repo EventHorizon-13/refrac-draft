@@ -124,11 +124,12 @@ def _smoke_test_welded_output(window) -> None:
         cell = table.item(row, column)
         table.scrollToItem(cell)
         QApplication.processEvents()
-        rect = table.visualItemRect(cell)
-        point = rect.center() if column == length_column else rect.topLeft() + type(rect.center())(3, rect.height() // 2)
-        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=point)
+        old_check = cell.checkState() if column == COLUMN_INDEX["taper_enabled"] else None
+        QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualItemRect(cell).center())
         if window.page_spin.value() != page or window.preview._highlighted_module != module:
             raise ValueError("非编号单元格未定位对应模块")
+        if old_check is not None:
+            cell.setCheckState(old_check)
     table.setCurrentCell(0, length_column)
     QTest.keyClick(table, Qt.Key.Key_Down)
     if window.page_spin.value() != 2 or window.preview._highlighted_module != "W2":
