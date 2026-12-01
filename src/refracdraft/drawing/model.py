@@ -149,3 +149,4 @@ class DrawingDocument:
     pages: tuple[SheetPage, ...]
     warnings: tuple[str, ...] = field(default_factory=tuple)
     filename_label: str = ""
+    title_block_fields: tuple[tuple[str, str], ...] = ()

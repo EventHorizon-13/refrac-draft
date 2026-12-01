@@ -1629,3 +1629,12 @@ def test_versioned_excel_preserves_taper_geometry_across_label_correction(tmp_pa
     settings.delete_cols(settings.max_column)
     workbook.save(path)
     assert import_project_xlsx(path).modules[0].geometry_type == GeometryType.SIDE_TAPER
+
+
+def test_project_title_block_overrides_survive_json_and_generation():
+    project = Project(metadata={"title_block_fields": {"图名": "试验图", "设计": "测试"}})
+    restored = Project.model_validate_json(project.model_dump_json())
+    assert restored.metadata.title_block_fields == project.metadata.title_block_fields
+    assert Project.model_validate_json("{}").metadata.title_block_fields == {}
+    document = DrawingGenerator().generate(restored)
+    assert dict(document.title_block_fields) == {"图名": "试验图", "设计": "测试"}

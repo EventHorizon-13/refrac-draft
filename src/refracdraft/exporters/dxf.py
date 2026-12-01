@@ -354,7 +354,8 @@ def build_dxf_document(
             )
             title.add_auto_attribs({"图名": document.project_name, "图号": "", "批准": "", "审定": "",
                                     "项目经理": "", "校核": "", "设计": "", "制图": "",
-                                    "订单编号": "", "项目单位": "", "图纸": "A4", **_DRAWING.title_block_fields})
+                                    "订单编号": "", "项目单位": "", "图纸": "A4", **_DRAWING.title_block_fields,
+                                    **{key: value for key, value in document.title_block_fields if value.strip()}})
         footer_label = sheet_footer_text(document, page.page_number)
         if footer_label:
             x, y = FILENAME_LABEL_POSITION

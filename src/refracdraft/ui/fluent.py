@@ -130,6 +130,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {muted}; background: {header}; }}
         QLineEdit[cellEditor="true"] {{
             min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {accent};
+            background: {selection}; color: {text}; selection-background-color: {selection}; selection-color: {text};
         }}
         QPushButton#boardFaceProfileButton {{ min-height: 0; padding: 1px 4px; margin: 2px 4px; }}
         QPushButton#previewFullWindowButton {{ padding-left: 2px; padding-right: 2px; }}
@@ -141,7 +142,8 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
             alternate-background-color: {alternate}; selection-background-color: {selection};
             selection-color: {text};
         }}
-        QTableWidget#moduleParameterTable::item:focus {{ border: 1px solid {accent}; }}
+        QTableWidget#moduleParameterTable::item:selected {{ background: {selection}; color: {text}; border: 0; border-radius: 0; }}
+        QTableWidget#moduleParameterTable::item:selected:focus {{ border: 1px solid {accent}; }}
         QTableWidget#moduleParameterTable QHeaderView::section {{
             padding: 4px 5px; background: {header}; color: {text}; font-weight: 600;
             border: 0; border-right: 1px solid {grid}; border-bottom: 1px solid {stroke};
@@ -154,7 +156,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QListWidget#parameterPresetList::item:hover {{ background: {hover}; }}
         QListWidget#parameterPresetList::item:selected {{ background: {selection}; color: {text}; }}
 
-        QFrame#previewHeader {{ background: {surface}; border: 0; border-bottom: 1px solid {stroke}; }}
+        QFrame#previewHeader {{ background: {surface}; border: 1px solid {stroke}; border-radius: 4px; }}
         QGraphicsView#drawingPreview {{ background: {workspace}; border: 0; }}
         QScrollBar {{ background: {header}; border: 0; margin: 0; }}
         QScrollBar:vertical {{ width: 12px; }}

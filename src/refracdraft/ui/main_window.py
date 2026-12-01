@@ -627,8 +627,10 @@ class MainWindow(QMainWindow):
                     raise OSError(output.errorString())
                 self.project = project
                 self.statusBar().showMessage(f"项目已保存：{path}")
+                return True
         except Exception as exc:
             QMessageBox.critical(self, "保存失败", str(exc))
+        return False
 
     def generate(self):
         try:

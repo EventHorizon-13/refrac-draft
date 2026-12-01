@@ -247,7 +247,7 @@ def _pdf_cache_context(document, reference, font, font_directory, main_shx, bigf
     external_fonts = _fonts_in_directory(font_directory) if font_directory else ()
     files = (reference, font, main_shx.path if main_shx else None, bigfont_shx.path if bigfont_shx else None)
     renderer = exporter[:2] if main_shx and exporter else ()
-    return (document.project_name, document.filename_label, len(document.pages), font_directory,
+    return (document.project_name, document.filename_label, document.title_block_fields, len(document.pages), font_directory,
             tuple(_render_input_stamp(path) for path in (*files, *external_fonts, *renderer)))
 
 

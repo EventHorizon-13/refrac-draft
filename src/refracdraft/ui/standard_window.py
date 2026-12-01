@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import ExitStack, contextmanager
+from shutil import copy2
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -43,6 +45,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
+    QDialogButtonBox,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -116,6 +119,8 @@ class TableState:
     rows: tuple[dict[str, str | bool], ...]
     bases: tuple[RowBase, ...]
 
+
+TITLE_BLOCK_FIELDS = ("图名", "图号", "批准", "审定", "项目经理", "校核", "设计", "制图", "订单编号", "项目单位", "图纸")
 
 COLUMN_INDEX = {spec.key: index for index, spec in enumerate(COLUMN_SPECS)}
 COMPACT_COLUMN_WIDTHS = {
@@ -979,6 +984,7 @@ class StandardWindow(MainWindow):
         self._generate_shortcut.activated.connect(self.generate)
         self._history_ready = True
         self._reset_history()
+        self._saved_snapshot = self._project_snapshot()
         geometry = self._settings.value("window/geometry", QByteArray())
         if isinstance(geometry, QByteArray) and not geometry.isEmpty():
             self.restoreGeometry(geometry)
@@ -1120,9 +1126,6 @@ class StandardWindow(MainWindow):
         output_layout = QVBoxLayout(output_panel)
         output_layout.setContentsMargins(12, 8, 12, 10)
         output_layout.setSpacing(6)
-        output_title = QLabel("输出设置")
-        output_title.setProperty("role", "heading")
-        output_layout.addWidget(output_title)
 
         directory_label = QLabel("工作目录")
         directory_label.setProperty("role", "secondary")
@@ -1157,6 +1160,9 @@ class StandardWindow(MainWindow):
         self.print_filename_check.toggled.connect(self._filename_label_changed)
         self.print_filename_check.toggled.connect(self._save_output_settings)
         output_layout.addWidget(self.print_filename_check)
+        title_button = QPushButton("标题栏属性…")
+        title_button.clicked.connect(self._edit_title_block)
+        output_layout.addWidget(title_button)
         output_layout.addStretch(1)
 
         export_row = QHBoxLayout()
@@ -1182,12 +1188,8 @@ class StandardWindow(MainWindow):
         preview_header = QFrame()
         preview_header.setObjectName("previewHeader")
         tools_layout = QHBoxLayout(preview_header)
-        tools_layout.setContentsMargins(12, 3, 6, 4)
+        tools_layout.setContentsMargins(6, 3, 6, 3)
         tools_layout.setSpacing(6)
-        preview_title = QLabel("图纸预览")
-        preview_title.setProperty("role", "heading")
-        tools_layout.addWidget(preview_title)
-        tools_layout.addStretch(1)
 
         self.page_controls = QWidget()
         page_row = QHBoxLayout(self.page_controls)
@@ -1216,7 +1218,6 @@ class StandardWindow(MainWindow):
         self.full_window_button.setShortcut(QKeySequence("F11"))
         self.full_window_button.clicked.connect(self._toggle_preview_full_window)
         tools_layout.addWidget(self.full_window_button)
-        canvas_layout.addWidget(preview_header)
 
         viewport = QWidget()
         viewport_layout = QGridLayout(viewport)
@@ -1233,6 +1234,8 @@ class StandardWindow(MainWindow):
         self.preview_hint.setProperty("role", "secondary")
         self.preview_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         viewport_layout.addWidget(self.preview_hint, 0, 0, Qt.AlignmentFlag.AlignCenter)
+        viewport_layout.addWidget(preview_header, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        preview_header.raise_()
         canvas_layout.addWidget(viewport, 1)
 
         preview_splitter.addWidget(output_panel)
@@ -1367,6 +1370,40 @@ class StandardWindow(MainWindow):
         self._full_window_layout_state = None
         self._update_full_window_button()
         QTimer.singleShot(0, self.preview.fit_current)
+
+    def _edit_title_block(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle("标题栏属性")
+        dialog.setMinimumWidth(640)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel("留空保留原有默认值；自定义值随项目保存。")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        grid = QGridLayout()
+        edits = {}
+        fields = self.project.metadata.title_block_fields
+        for index, name in enumerate(TITLE_BLOCK_FIELDS):
+            row, side = divmod(index, 2)
+            edit = QLineEdit(fields.get(name, ""))
+            label = QLabel(name)
+            label.setBuddy(edit)
+            grid.addWidget(label, row, side * 2)
+            grid.addWidget(edit, row, side * 2 + 1)
+            edits[name] = edit
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        layout.addLayout(grid)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            updated = {key: value for key, value in fields.items() if key not in TITLE_BLOCK_FIELDS}
+            updated.update({key: edit.text().strip() for key, edit in edits.items() if edit.text().strip()})
+            if updated != fields:
+                self.project.metadata = self.project.metadata.model_copy(update={"title_block_fields": updated})
+                self._mark_preview_stale()
+        dialog.deleteLater()
 
     def _show_about(self) -> None:
         dialog = AboutDialog(self)
@@ -2044,7 +2081,38 @@ class StandardWindow(MainWindow):
         self._update_conditional_states()
         self._reset_history()
 
+    def _project_snapshot(self):
+        return self._capture_table_state(), self.project.metadata.model_dump_json()
+
+    def save_json(self):
+        if super().save_json():
+            self._saved_snapshot = self._project_snapshot()
+            return True
+        return False
+
+    def open_json(self):
+        previous = self.project
+        super().open_json()
+        if self.project is not previous:
+            self._saved_snapshot = self._project_snapshot()
+
+    def import_excel(self):
+        previous = self.project
+        super().import_excel()
+        if self.project is not previous:
+            self._saved_snapshot = None
+
     def new_project(self) -> None:
+        if self._project_snapshot() != self._saved_snapshot:
+            choice = QMessageBox.question(
+                self, "新建项目", "当前项目有未保存的修改，是否先保存？",
+                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Save,
+            )
+            if choice == QMessageBox.StandardButton.Cancel:
+                return
+            if choice == QMessageBox.StandardButton.Save and not self.save_json():
+                return
         self.project = Project()
         self.drawing_document = None
         self._focused_module_id = None
@@ -2057,6 +2125,7 @@ class StandardWindow(MainWindow):
         self._clear_rows()
         self._add_module()
         self._reset_history()
+        self._saved_snapshot = self._project_snapshot()
 
     def _build_project_row(self, row: int) -> tuple[ModuleParameters, BoardParameters, AnchorParameters]:
         base = self._row_bases[row]
@@ -2273,13 +2342,51 @@ class StandardWindow(MainWindow):
             progress=report, workers=2, page_progress=report_pages, page_cache=self._pdf_page_cache,
         ))
 
+    def _confirm_project_sidecar(self, path: Path) -> bool:
+        target = path.with_suffix(".json")
+        if not target.exists():
+            return True
+        try:
+            if Project.model_validate_json(target.read_text(encoding="utf-8")) == self.project:
+                return True
+        except (ValueError, OSError):
+            pass
+        answer = QMessageBox.question(
+            self, "覆盖项目文件", f"同时导出的 JSON 已存在且内容不同，是否覆盖？\n{target}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    @contextmanager
+    def _paired_export(self, path: Path):
+        """Stage both files and restore previous outputs if either replacement fails."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="refracdraft-pair-", dir=path.parent) as directory:
+            stage = Path(directory)
+            drawing = stage / path.name
+            json_file = drawing.with_suffix(".json")
+            json_file.write_text(self.project.model_dump_json(indent=2), encoding="utf-8")
+            yield drawing
+            with ExitStack() as rollback:
+                for index, (source, target) in enumerate(((drawing, path), (json_file, path.with_suffix(".json")))):
+                    if target.exists():
+                        backup = stage / f"previous-{index}.bak"
+                        copy2(target, backup)
+                        source.replace(target)
+                        rollback.callback(backup.replace, target)
+                    else:
+                        source.replace(target)
+                        rollback.callback(target.unlink, missing_ok=True)
+                rollback.pop_all()
+        self._saved_snapshot = self._project_snapshot()
+
     def export_dxf_file(self) -> None:
         if self._drawing_dirty or not self.drawing_document:
             self.generate()
         if self._drawing_dirty or not self.drawing_document:
             return
         path = self._output_target(".dxf")
-        if path is None:
+        if path is None or not self._confirm_project_sidecar(path):
             return
         progress = OperationProgress(self, "正在准备 DXF…", 2)
         try:
@@ -2288,9 +2395,10 @@ class StandardWindow(MainWindow):
             label = path.stem if self.print_filename_check.isChecked() else ""
             drawing = replace(self.drawing_document, filename_label=label)
             reference = self.reference_dxf
-            _run_background(progress, lambda _report, _report_pages: export_dxf(drawing, path, reference))
-            progress.finish("DXF 已导出")
-            self.statusBar().showMessage(f"DXF 已导出：{path}")
+            with self._paired_export(path) as staged:
+                _run_background(progress, lambda _report, _report_pages: export_dxf(drawing, staged, reference))
+            progress.finish("DXF 和 JSON 已导出")
+            self.statusBar().showMessage(f"DXF 和 JSON 已导出：{path}")
         except Exception as exc:
             progress.hide()
             QMessageBox.critical(self, "DXF 导出失败", str(exc))
@@ -2304,7 +2412,7 @@ class StandardWindow(MainWindow):
         if self._drawing_dirty or not self.drawing_document:
             return
         path = self._output_target(".pdf")
-        if path is None:
+        if path is None or not self._confirm_project_sidecar(path):
             return
         progress = OperationProgress(self, "正在准备 PDF…", 2, tracks_pdf=True)
         try:
@@ -2312,19 +2420,17 @@ class StandardWindow(MainWindow):
             font_directory = self._pdf_font_directory()
             label = path.stem if self.print_filename_check.isChecked() else ""
             same_label = label == self.drawing_document.filename_label
-            if same_label and self._preview_pdf is not None and self._preview_pdf[0] == font_directory:
-                progress.update_stage("正在保存预览 PDF…", progress.bar.maximum() - 1)
-                with TemporaryDirectory(prefix="refracdraft-save-", dir=path.parent) as directory:
-                    staged = Path(directory) / "drawing.pdf"
+            with self._paired_export(path) as staged:
+                if same_label and self._preview_pdf is not None and self._preview_pdf[0] == font_directory:
+                    progress.update_stage("正在保存预览 PDF…", progress.bar.maximum() - 1)
                     staged.write_bytes(self._preview_pdf[1])
-                    staged.replace(path)
-            else:
-                self._render_pdf(path, font_directory, progress, filename_label=label)
-                if same_label:
-                    self._reset_preview_pdf((font_directory, path.read_bytes()))
-                    self._show_selected_page(self.page_spin.value())
-            progress.finish("PDF 已导出")
-            self.statusBar().showMessage(f"PDF 已导出：{path}")
+                else:
+                    self._render_pdf(staged, font_directory, progress, filename_label=label)
+            if same_label and self._preview_pdf is None:
+                self._reset_preview_pdf((font_directory, path.read_bytes()))
+                self._show_selected_page(self.page_spin.value())
+            progress.finish("PDF 和 JSON 已导出")
+            self.statusBar().showMessage(f"PDF 和 JSON 已导出：{path}")
         except Exception as exc:
             progress.hide()
             QMessageBox.critical(self, "PDF 导出失败", str(exc))

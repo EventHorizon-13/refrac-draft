@@ -1120,7 +1120,8 @@ class DrawingGenerator:
         if previous is not None:
             self._module_cache = current
         self.reused_module_count = reused
-        return DrawingDocument(project.metadata.project_name, tuple(pages), warnings)
+        return DrawingDocument(project.metadata.project_name, tuple(pages), warnings,
+                               title_block_fields=tuple(sorted(project.metadata.title_block_fields.items())))
 
 
 def _page_groups_with_compaction(

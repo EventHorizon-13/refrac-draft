@@ -338,6 +338,7 @@ class ProjectMetadata(BaseModel):
     drawing_number: str = ""
     designer: str = ""
     checker: str = ""
+    title_block_fields: dict[str, str] = Field(default_factory=dict)
 
 
 class Project(BaseModel):
