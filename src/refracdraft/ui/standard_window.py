@@ -1378,6 +1378,7 @@ class StandardWindow(MainWindow):
             "output_splitter": self.output_splitter.saveState(),
         }
         self._full_window_active = True
+        self.preview.highlight_module(None)
         self.main_toolbar.hide()
         self.statusBar().hide()
         self.parameter_panel.hide()
@@ -1394,6 +1395,7 @@ class StandardWindow(MainWindow):
             return
         state = self._full_window_layout_state or {}
         self._full_window_active = False
+        self.preview.highlight_module(self._focused_module_id)
         self._exit_full_window_shortcut.setEnabled(False)
         self.parameter_panel.setVisible(bool(state.get("parameter", True)))
         self.output_panel.setVisible(bool(state.get("output", True)))
@@ -2079,7 +2081,7 @@ class StandardWindow(MainWindow):
             self.preview.highlight_module(None)
             self.statusBar().showMessage("当前预览没有此模块，请先生成或更新预览。")
             return
-        self.preview.highlight_module(module_id)
+        self.preview.highlight_module(None if self._full_window_active else module_id)
         self.page_spin.setValue(page)
         self.statusBar().showMessage(f"模块 {module_id} · 第 {page} 页")
 
@@ -2363,7 +2365,7 @@ class StandardWindow(MainWindow):
     def _set_preview_panels(self, value: int) -> None:
         pages = self.drawing_document.pages if self.drawing_document else ()
         self.preview.set_module_panels(pages[value - 1].modules if 1 <= value <= len(pages) else ())
-        self.preview.highlight_module(self._focused_module_id)
+        self.preview.highlight_module(None if self._full_window_active else self._focused_module_id)
 
     def _pdf_font_directory(self) -> str | None:
         directory = application_directory() / "fonts"

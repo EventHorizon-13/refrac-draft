@@ -141,6 +141,18 @@ def _smoke_test_welded_output(window) -> None:
     QTest.mouseClick(preview.viewport(), Qt.MouseButton.LeftButton, pos=preview.mapFromScene(panel.center()))
     if table.currentRow() != 0 or table.currentColumn() != id_column or preview._highlighted_module != "W1":
         raise ValueError("点击预览未跳回对应参数行")
+    window._enter_preview_full_window()
+    if preview._highlighted_module is not None or window._focused_module_id != "W1":
+        raise ValueError("全窗口预览未隐藏模块高亮或丢失当前模块")
+    window.page_spin.setValue(2)
+    window._set_preview_panels(2)
+    window.page_spin.setValue(1)
+    window._set_preview_panels(1)
+    if preview._highlighted_module is not None:
+        raise ValueError("全窗口预览翻页后重新出现选中框")
+    window._exit_preview_full_window()
+    if preview._highlighted_module != "W1":
+        raise ValueError("退出全窗口预览后未恢复模块高亮")
 
 
 def main() -> None:
