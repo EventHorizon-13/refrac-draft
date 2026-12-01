@@ -236,6 +236,11 @@ def main() -> None:
                 raise ValueError("未生成图纸时全窗口按钮不能扩展")
             window.full_window_button.click()
             about = AboutDialog(window)
+            from refracdraft.updater import can_install
+            if getattr(sys, "frozen", False) and not can_install():
+                raise ValueError("Windows 便携包未启用程序内更新")
+            if about.download.text() != "下载并更新" or not about.progress.isHidden():
+                raise ValueError("程序内更新控件初始化异常")
             expected_version = os.environ.get("REFRACDRAFT_EXPECTED_VERSION")
             version_label = about.findChild(QLabel, "versionLabel")
             if expected_version and (version_label is None or f"v{expected_version} " not in version_label.text()):
