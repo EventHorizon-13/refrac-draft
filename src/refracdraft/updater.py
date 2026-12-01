@@ -248,6 +248,7 @@ def _extract_package(archive_path, stage, cancel):
             path = PurePosixPath(raw)
             if (not raw or "\\" in raw or path.is_absolute() or path.parts[0] != ROOT_NAME
                 or any(part in ("", ".", "..") or ":" in part or part.endswith((".", " "))
+                       or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", part, re.IGNORECASE)
                        for part in raw.split("/"))
                 or stat.S_ISLNK(entry.external_attr >> 16)):
                 raise ValueError("更新包包含不安全路径")
