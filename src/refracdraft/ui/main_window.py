@@ -94,8 +94,10 @@ class DrawingPreview(QGraphicsView):
     zoom_requested = Signal(float)
     module_clicked = Signal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, auto_fit: bool = False):
         super().__init__(parent)
+        self._auto_fit = auto_fit
+        self._fitted = True
         self.setScene(QGraphicsScene(self))
         self.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
@@ -250,7 +252,7 @@ class DrawingPreview(QGraphicsView):
                     align_bottom,
                     annotation_factor(denominator),
                 )
-        self.fitInView(scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self.fit_current()
 
     def show_page_image(self, pixmap: QPixmap) -> None:
         scene = self.scene()
@@ -258,12 +260,22 @@ class DrawingPreview(QGraphicsView):
         item = scene.addPixmap(pixmap)
         item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
         scene.setSceneRect(item.boundingRect())
-        self.fitInView(scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+        self.fit_current()
 
     def fit_current(self) -> None:
         scene = self.scene()
         if scene is not None and not scene.sceneRect().isEmpty():
             self.fitInView(scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+            self._fitted = True
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self._auto_fit and self._fitted:
+            self.fit_current()
+
+    def zoom_by(self, factor: float) -> None:
+        self._fitted = False
+        self.scale(factor, factor)
 
     def _add_text(self, scene, text, x, y, size, color):
         item = scene.addText(text)

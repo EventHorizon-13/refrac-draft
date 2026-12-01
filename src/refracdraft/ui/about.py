@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
@@ -16,13 +16,15 @@ from refracdraft.release import (
 class AboutDialog(QDialog):
     def __init__(self, parent):
         super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
         self.setWindowTitle("关于")
         self.setMinimumWidth(390)
         self.network = QNetworkAccessManager(self)
         self.download_url = ""
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(6)
         title = QLabel("RefracDraft Standard")
         font = title.font()
         font.setBold(True)
@@ -31,9 +33,11 @@ class AboutDialog(QDialog):
         layout.addWidget(title)
         version_label = QLabel(f"版本 v{app_version()} · Windows x64 便携版")
         version_label.setObjectName("versionLabel")
+        version_label.setProperty("role", "secondary")
         layout.addWidget(version_label)
         build_label = QLabel(f"编译时间 {build_time_display() or '未记录'}")
         build_label.setObjectName("buildTimeLabel")
+        build_label.setProperty("role", "secondary")
         layout.addWidget(build_label)
         layout.addWidget(QLabel("陶瓷纤维模块加工图生成器"))
         project = QLabel(f'<a href="{PROJECT_URL}">GitHub 项目主页</a>')
@@ -54,6 +58,7 @@ class AboutDialog(QDialog):
         actions.addWidget(self.download)
         actions.addStretch()
         close = QPushButton("关闭")
+        close.setDefault(True)
         close.clicked.connect(self.accept)
         actions.addWidget(close)
         layout.addLayout(actions)

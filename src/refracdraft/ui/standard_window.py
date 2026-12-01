@@ -12,7 +12,7 @@ import re
 
 from PySide6.QtCore import (
     QByteArray, QEvent, QEventLoop, QItemSelectionModel, QPersistentModelIndex, QPointF, QRect,
-    QRegularExpression, QSettings, QSignalBlocker, QStandardPaths, QTimer, Qt, QUrl, Signal,
+    QRegularExpression, QSettings, QSignalBlocker, QSize, QStandardPaths, QTimer, Qt, QUrl, Signal,
 )
 from PySide6.QtGui import (
     QAction,
@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (
     QStyleOptionButton,
     QStyleOptionViewItem,
     QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -97,6 +98,7 @@ from refracdraft.standard_sheet import (
 )
 from refracdraft.ui.about import AboutDialog
 from refracdraft.ui.board_face_dialog import BoardFaceDialog
+from refracdraft.ui.fluent import command_icon, editor_theme, windows_contrast_enabled
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 
 
@@ -153,26 +155,20 @@ def _default_filename_stem() -> str:
     return f"模块加工图_{datetime.now():%m%d}_"
 
 
-def _short_rule() -> QFrame:
-    line = QFrame()
-    line.setFrameShape(QFrame.Shape.HLine)
-    line.setFrameShadow(QFrame.Shadow.Plain)
-    line.setFixedWidth(32)
-    line.setFixedHeight(1)
-    return line
-
-
 class OperationProgress(QDialog):
     PDF_START = 450
     PDF_END = 950
 
     def __init__(self, parent: QWidget, text: str, steps: int, *, tracks_pdf: bool = False):
         super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
         self.setWindowTitle("正在处理")
         self.setWindowModality(Qt.WindowModality.WindowModal)
         self.setWindowFlag(Qt.WindowType.WindowCloseButtonHint, False)
         self.setMinimumWidth(320)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(8)
         self.label = QLabel(text)
         self.bar = QProgressBar()
         self._steps = steps
@@ -287,11 +283,7 @@ class ParameterDelegate(QStyledItemDelegate):
         if spec.key != "anchor_spacing_mm":
             editor.setMaxLength(180)
         editor.setAutoFillBackground(True)
-        editor.setStyleSheet(
-            "QLineEdit { background: palette(base); color: palette(text);"
-            " border: 1px solid #3b82f6; padding: 0 4px;"
-            " selection-background-color: #3b82f6; selection-color: white; }"
-        )
+        editor.setProperty("cellEditor", True)
         if spec.kind == "number":
             validator_type = OptionalNumberValidator if spec.key in OPTIONAL_ANCHOR_FIELDS else QDoubleValidator
             validator = validator_type(0.0, 1_000_000.0, 2, editor)
@@ -372,8 +364,11 @@ class ParameterDelegate(QStyledItemDelegate):
     @staticmethod
     def _taper_color(option: QStyleOptionViewItem) -> QColor:
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        if option.widget is not None and option.widget.property("systemContrast"):
+            role = QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text
+            return option.palette.color(role)
         dark = option.palette.base().color().lightness() < 128
-        return QColor("#ffb0b0" if selected or dark else "#be1e2d")
+        return QColor("#ffb0b0" if dark else "#a4262c")
 
     def _paint_note(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
         styled = QStyleOptionViewItem(option)
@@ -439,25 +434,36 @@ class ParameterDelegate(QStyledItemDelegate):
         if spec.kind == "check":
             painter.save()
             painter.fillRect(option.rect, background)
-            control = QStyleOptionButton()
-            control.initFrom(self.parent())
-            control.rect = QRect(
-                option.rect.center().x() - 8,
-                option.rect.center().y() - 8,
-                16,
-                16,
-            )
-            control.state = QStyle.StateFlag.State_Enabled | (
-                QStyle.StateFlag.State_On
-                if item is not None and item.checkState() == Qt.CheckState.Checked
-                else QStyle.StateFlag.State_Off
-            )
-            self.parent().style().drawControl(
-                QStyle.ControlElement.CE_CheckBox,
-                control,
-                painter,
-                self.parent(),
-            )
+            indicator = QRect(option.rect.center().x() - 8, option.rect.center().y() - 8, 16, 16)
+            checked = item is not None and item.checkState() == Qt.CheckState.Checked
+            if self.parent().property("systemContrast"):
+                control = QStyleOptionButton()
+                control.initFrom(self.parent())
+                control.rect = indicator
+                control.state = QStyle.StateFlag.State_Enabled | (
+                    QStyle.StateFlag.State_On if checked else QStyle.StateFlag.State_Off
+                )
+                self.parent().style().drawControl(
+                    QStyle.ControlElement.CE_CheckBox, control, painter, self.parent(),
+                )
+            else:
+                palette = option.palette
+                border = palette.accent().color() if checked else palette.mid().color()
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                painter.setPen(QPen(border, 1))
+                painter.setBrush(border if checked else palette.base())
+                painter.drawRoundedRect(indicator.adjusted(1, 1, -1, -1), 3, 3)
+                if checked:
+                    mark = Qt.GlobalColor.black if border.lightness() > 150 else Qt.GlobalColor.white
+                    painter.setPen(QPen(mark, 1.4))
+                    x, y = indicator.x(), indicator.y()
+                    painter.drawLine(QPointF(x + 4, y + 8), QPointF(x + 7, y + 11))
+                    painter.drawLine(QPointF(x + 7, y + 11), QPointF(x + 12, y + 5))
+            if option.state & QStyle.StateFlag.State_HasFocus:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+                painter.setPen(option.palette.color(QPalette.ColorRole.Accent))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(option.rect.adjusted(0, 0, -1, -1))
             painter.restore()
             return
         if spec.key == "source_note":
@@ -625,8 +631,10 @@ class ParameterTable(QTableWidget):
             end = self.visualRect(self.model().index(bounds[2], bounds[3]))
             if start.isValid() and end.isValid():
                 painter = QPainter(self.viewport())
-                painter.setPen(QPen(QColor("#3b82f6"), 1.0, Qt.PenStyle.DashLine))
-                painter.setBrush(QColor(59, 130, 246, 32))
+                accent = self.palette().color(QPalette.ColorRole.Accent)
+                painter.setPen(QPen(accent, 1.0, Qt.PenStyle.DashLine))
+                accent.setAlpha(32)
+                painter.setBrush(accent)
                 painter.drawRect(QRect(start.topLeft(), end.bottomRight()))
                 painter.end()
         selected = self._visible_selected_range()
@@ -635,8 +643,8 @@ class ParameterTable(QTableWidget):
         handle = self._handle_rect()
         if not handle.isEmpty():
             painter = QPainter(self.viewport())
-            painter.fillRect(handle, QColor("#3b82f6"))
-            painter.setPen(QPen(QColor("#ffffff"), 1.0))
+            painter.fillRect(handle, self.palette().accent())
+            painter.setPen(QPen(self.palette().base().color(), 1.0))
             painter.drawRect(handle.adjusted(0, 0, -1, -1))
             painter.end()
 
@@ -952,6 +960,14 @@ class StandardWindow(MainWindow):
         self._redo_stack: list[TableState] = []
         self._history_state: TableState | None = None
         super().__init__()
+        self.resize(1280, 760)
+        self._theme_timer = QTimer(self)
+        self._theme_timer.setSingleShot(True)
+        self._theme_timer.timeout.connect(self._refresh_theme)
+        app = QApplication.instance()
+        app.paletteChanged.connect(self._schedule_theme_refresh)
+        app.styleHints().colorSchemeChanged.connect(self._schedule_theme_refresh)
+        self._refresh_theme()
         self._preview_timer = QTimer(self)
         self._preview_timer.setInterval(35)
         self._preview_timer.timeout.connect(self._collect_preview_pages)
@@ -970,34 +986,46 @@ class StandardWindow(MainWindow):
         if isinstance(split, QByteArray) and not split.isEmpty():
             self.output_splitter.restoreState(split)
         self.stay_on_top_action.setChecked(self._settings.value("window/stay_on_top", False, type=bool))
-        self.setWindowTitle(f"RefracDraft Standard v{app_version()} — 模块加工图生成器")
-        self.statusBar().showMessage("修改参数后点击「预览」；可拖动选区右下角批量填充。")
+        self.setWindowTitle(f"模块加工图生成器 · RefracDraft Standard v{app_version()}")
+        self.statusBar().showMessage("拖动选区右下角可批量填充。")
 
     def _build_ui(self) -> None:
+        self.setObjectName("standardWindow")
         self._row_bases: list[RowBase] = []
         self._updating_table = False
 
-        toolbar = self.main_toolbar = QToolBar("主工具栏")
+        toolbar = self.main_toolbar = QToolBar("主命令栏")
+        toolbar.setMovable(False)
+        toolbar.setFloatable(False)
+        toolbar.setIconSize(QSize(16, 16))
+        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.addToolBar(toolbar)
-        for label, callback, shortcut in (
-            ("新建", self.new_project, "Ctrl+N"),
-            ("打开", self.open_json, "Ctrl+O"),
-            ("导入 Excel", self.import_excel, "Ctrl+I"),
-            ("保存", self.save_json, "Ctrl+S"),
+        self._command_icons = {}
+        for icon, label, callback, shortcut in (
+            ("new", "新建", self.new_project, "Ctrl+N"),
+            ("open", "打开", self.open_json, "Ctrl+O"),
+            ("import", "导入 Excel", self.import_excel, "Ctrl+I"),
+            ("save", "保存", self.save_json, "Ctrl+S"),
         ):
             action = QAction(label, self)
             action.setShortcut(QKeySequence(shortcut))
+            action.setToolTip(f"{label}（{shortcut}）")
             action.triggered.connect(callback)
             toolbar.addAction(action)
+            self._command_icons[icon] = action
         toolbar.addSeparator()
         self.undo_action = QAction("撤销", self)
         self.undo_action.setShortcut(QKeySequence("Ctrl+Z"))
+        self.undo_action.setToolTip("撤销（Ctrl+Z）")
         self.undo_action.triggered.connect(self.undo)
         toolbar.addAction(self.undo_action)
+        self._command_icons["undo"] = self.undo_action
         self.redo_action = QAction("重做", self)
         self.redo_action.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
+        self.redo_action.setToolTip("重做（Ctrl+Y）")
         self.redo_action.triggered.connect(self.redo)
         toolbar.addAction(self.redo_action)
+        self._command_icons["redo"] = self.redo_action
         toolbar.addSeparator()
         self.stay_on_top_action = QAction("置顶", self)
         self.stay_on_top_action.setCheckable(True)
@@ -1007,32 +1035,43 @@ class StandardWindow(MainWindow):
         about = QAction("关于", self)
         about.triggered.connect(self._show_about)
         toolbar.addAction(about)
+        for button in toolbar.findChildren(QToolButton):
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
         splitter = self.main_splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.setHandleWidth(6)
+        splitter.setChildrenCollapsible(False)
 
-        parameter_panel = self.parameter_panel = QWidget()
+        parameter_panel = self.parameter_panel = QFrame()
+        parameter_panel.setProperty("panel", True)
         parameter_layout = QVBoxLayout(parameter_panel)
-        parameter_layout.setContentsMargins(8, 8, 8, 8)
-        header = QHBoxLayout()
+        parameter_layout.setContentsMargins(1, 1, 1, 1)
+        parameter_layout.setSpacing(0)
+        header_widget = QWidget()
+        header = QHBoxLayout(header_widget)
+        header.setContentsMargins(12, 4, 8, 4)
+        header.setSpacing(8)
         title = QLabel("模块参数")
-        title.setStyleSheet("font-weight: 600;")
+        title.setProperty("role", "heading")
         header.addWidget(title)
+        self.row_count_label = QLabel("0 个模块")
+        self.row_count_label.setProperty("role", "secondary")
+        header.addWidget(self.row_count_label)
+        header.addStretch(1)
         add_button = QPushButton("添加模块")
         remove_button = QPushButton("删除模块")
         add_button.clicked.connect(lambda _checked=False: self._add_module())
         remove_button.clicked.connect(lambda _checked=False: self._remove_selected_module())
         header.addWidget(add_button)
         header.addWidget(remove_button)
-        self.row_count_label = QLabel("0 个模块")
-        header.addWidget(self.row_count_label)
-        header.addStretch(1)
-        parameter_layout.addLayout(header)
+        parameter_layout.addWidget(header_widget)
 
         self.parameter_table = ParameterTable()
         self.module_table = self.parameter_table
         self.tables = {"modules": self.parameter_table}
         table = self.parameter_table
         table.setObjectName("moduleParameterTable")
+        table.setAccessibleName("模块参数表")
         table.setHorizontalHeaderLabels([
             "插针长度" if spec.key == "anchor_length_mm" else spec.label for spec in COLUMN_SPECS
         ] + ["异形"])
@@ -1048,9 +1087,9 @@ class StandardWindow(MainWindow):
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         table.horizontalHeader().setStretchLastSection(False)
         table.horizontalHeader().setMinimumSectionSize(38)
-        table.verticalHeader().setDefaultSectionSize(31)
-        table.verticalHeader().setMinimumWidth(34)
-        table.setMinimumHeight(185)
+        table.verticalHeader().setDefaultSectionSize(max(28, table.fontMetrics().height() + 10))
+        table.verticalHeader().setMinimumWidth(32)
+        table.setMinimumHeight(132)
         for column, spec in enumerate(COLUMN_SPECS):
             width = COMPACT_COLUMN_WIDTHS.get(spec.key, spec.width)
             table.setColumnWidth(column, max(width, table.horizontalHeader().sectionSizeHint(column)))
@@ -1069,33 +1108,36 @@ class StandardWindow(MainWindow):
 
         preview_panel = self.preview_panel = QWidget()
         preview_layout = QVBoxLayout(preview_panel)
-        preview_layout.setContentsMargins(8, 8, 8, 8)
+        preview_layout.setContentsMargins(0, 0, 0, 0)
         preview_splitter = QSplitter(Qt.Orientation.Horizontal)
         self.output_splitter = preview_splitter
         preview_splitter.setChildrenCollapsible(False)
-        preview_splitter.setHandleWidth(7)
+        preview_splitter.setHandleWidth(8)
 
         output_panel = self.output_panel = QFrame()
-        output_panel.setObjectName("outputPanel")
-        output_panel.setMinimumWidth(245)
+        output_panel.setProperty("panel", True)
+        output_panel.setMinimumWidth(236)
         output_layout = QVBoxLayout(output_panel)
-        output_layout.setContentsMargins(12, 10, 12, 10)
-        output_layout.setSpacing(7)
+        output_layout.setContentsMargins(12, 8, 12, 10)
+        output_layout.setSpacing(6)
         output_title = QLabel("输出设置")
-        output_title.setStyleSheet("font-weight: 600;")
+        output_title.setProperty("role", "heading")
         output_layout.addWidget(output_title)
-        output_layout.addWidget(_short_rule())
 
-        output_layout.addWidget(QLabel("工作目录"))
+        directory_label = QLabel("工作目录")
+        directory_label.setProperty("role", "secondary")
+        output_layout.addWidget(directory_label)
         directory_row = QHBoxLayout()
+        directory_row.setSpacing(4)
         self.output_directory_edit = QLineEdit()
+        directory_label.setBuddy(self.output_directory_edit)
         self.output_directory_edit.setPlaceholderText("选择保存目录")
         self.working_directory_edit = self.output_directory_edit
-        self.browse_directory_button = QPushButton("选择")
-        self.browse_directory_button.setFixedWidth(58)
+        self.browse_directory_button = QPushButton("选择…")
+        self.browse_directory_button.setAccessibleName("选择工作目录")
         self.browse_directory_button.clicked.connect(self._choose_output_directory)
         self.open_directory_button = QPushButton("打开")
-        self.open_directory_button.setFixedWidth(58)
+        self.open_directory_button.setAccessibleName("打开工作目录")
         self.open_directory_button.setToolTip("在文件管理器中打开工作目录")
         self.open_directory_button.clicked.connect(self._open_output_directory)
         directory_row.addWidget(self.output_directory_edit, 1)
@@ -1103,8 +1145,11 @@ class StandardWindow(MainWindow):
         directory_row.addWidget(self.open_directory_button)
         output_layout.addLayout(directory_row)
 
-        output_layout.addWidget(QLabel("自定义文件名"))
+        filename_label = QLabel("文件名")
+        filename_label.setProperty("role", "secondary")
+        output_layout.addWidget(filename_label)
         self.output_filename_edit = QLineEdit(_default_filename_stem())
+        filename_label.setBuddy(self.output_filename_edit)
         self.output_filename_edit.setPlaceholderText("不含扩展名")
         output_layout.addWidget(self.output_filename_edit)
         self.print_filename_check = QCheckBox("图框左下角显示文件名")
@@ -1112,91 +1157,108 @@ class StandardWindow(MainWindow):
         self.print_filename_check.toggled.connect(self._filename_label_changed)
         self.print_filename_check.toggled.connect(self._save_output_settings)
         output_layout.addWidget(self.print_filename_check)
-
-        self.output_path_label = QLabel()
-        self.output_path_label.setProperty("role", "fieldLabel")
-        self.output_path_label.setWordWrap(True)
-        output_layout.addWidget(self.output_path_label)
         output_layout.addStretch(1)
 
-        self.preview_button = QPushButton("预览")
-        self.preview_button.setProperty("primary", True)
-        self.preview_button.setToolTip("生成或更新图纸预览 (F5)")
-        self.preview_button.clicked.connect(self.generate)
-        output_layout.addWidget(self.preview_button)
-
+        export_row = QHBoxLayout()
+        export_row.setSpacing(6)
         self.output_dxf_button = QPushButton("导出 DXF")
         self.output_pdf_button = QPushButton("导出 PDF")
-        self.output_dxf_button.setProperty("primary", True)
-        self.output_pdf_button.setProperty("primary", True)
         self.output_dxf_button.clicked.connect(self.export_dxf_file)
         self.output_pdf_button.clicked.connect(self.export_pdf_file)
-        output_layout.addWidget(self.output_dxf_button)
-        output_layout.addWidget(self.output_pdf_button)
+        export_row.addWidget(self.output_dxf_button, 1)
+        export_row.addWidget(self.output_pdf_button, 1)
+        output_layout.addLayout(export_row)
         self.output_project_button = QPushButton("导出完整项目")
-        self.output_project_button.setProperty("primary", True)
         self.output_project_button.clicked.connect(self.export_project_file)
         output_layout.addWidget(self.output_project_button)
 
-        preview_canvas = self.preview_canvas = QWidget()
-        preview_canvas.setMinimumWidth(240)
-        canvas_layout = QGridLayout(preview_canvas)
-        canvas_layout.setContentsMargins(0, 0, 0, 0)
-        self.preview = DrawingPreview()
+        preview_canvas = self.preview_canvas = QFrame()
+        preview_canvas.setProperty("panel", True)
+        preview_canvas.setMinimumWidth(280)
+        canvas_layout = QVBoxLayout(preview_canvas)
+        canvas_layout.setContentsMargins(1, 1, 1, 1)
+        canvas_layout.setSpacing(0)
+
+        preview_header = QFrame()
+        preview_header.setObjectName("previewHeader")
+        tools_layout = QHBoxLayout(preview_header)
+        tools_layout.setContentsMargins(12, 3, 6, 4)
+        tools_layout.setSpacing(6)
+        preview_title = QLabel("图纸预览")
+        preview_title.setProperty("role", "heading")
+        tools_layout.addWidget(preview_title)
+        tools_layout.addStretch(1)
+
+        self.page_controls = QWidget()
+        page_row = QHBoxLayout(self.page_controls)
+        page_row.setContentsMargins(0, 0, 0, 0)
+        page_row.setSpacing(6)
+        page_label = QLabel("页码")
+        page_label.setProperty("role", "secondary")
+        page_row.addWidget(page_label)
+        self.page_spin = PageSpinBox()
+        self.page_spin.setMinimum(1)
+        self.page_spin.setMaximum(1)
+        page_label.setBuddy(self.page_spin)
+        self.page_spin.valueChanged.connect(self._show_selected_page)
+        page_row.addWidget(self.page_spin)
+        tools_layout.addWidget(self.page_controls)
+        self.page_controls.hide()
+
+        self.preview_button = QPushButton("生成预览")
+        self.preview_button.setProperty("primary", True)
+        self.preview_button.setToolTip("生成或更新图纸预览（F5）")
+        self.preview_button.clicked.connect(self.generate)
+        tools_layout.addWidget(self.preview_button)
+        self.full_window_button = QPushButton()
+        self.full_window_button.setObjectName("previewFullWindowButton")
+        self.full_window_button.setFixedWidth(34)
+        self.full_window_button.setShortcut(QKeySequence("F11"))
+        self.full_window_button.clicked.connect(self._toggle_preview_full_window)
+        tools_layout.addWidget(self.full_window_button)
+        canvas_layout.addWidget(preview_header)
+
+        viewport = QWidget()
+        viewport_layout = QGridLayout(viewport)
+        viewport_layout.setContentsMargins(0, 0, 0, 0)
+        self.preview = DrawingPreview(auto_fit=True)
+        self.preview.setObjectName("drawingPreview")
+        self.preview.setAccessibleName("加工图预览")
         self.preview.page_step_requested.connect(self._preview_page_step)
         self.preview.zoom_requested.connect(self._preview_zoom)
         self.preview.module_clicked.connect(self._locate_module_from_preview)
         self.preview.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        canvas_layout.addWidget(self.preview, 0, 0)
-
-        preview_title = QLabel("图纸预览")
-        preview_title.setObjectName("previewTitle")
-        preview_title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        canvas_layout.addWidget(
-            preview_title, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
-        )
-
-        page_controls = self.page_controls = QFrame()
-        page_controls.setObjectName("previewPageControls")
-        page_row = QHBoxLayout(page_controls)
-        page_row.setContentsMargins(9, 5, 9, 5)
-        page_row.addWidget(QLabel("预览页"))
-        self.page_spin = PageSpinBox()
-        self.page_spin.setMinimum(1)
-        self.page_spin.setMaximum(1)
-        self.page_spin.valueChanged.connect(self._show_selected_page)
-        page_row.addWidget(self.page_spin)
-        preview_tools = QWidget()
-        preview_tools.setObjectName("previewTools")
-        tools_layout = QHBoxLayout(preview_tools)
-        tools_layout.setContentsMargins(0, 0, 0, 0)
-        tools_layout.setSpacing(6)
-        tools_layout.addWidget(page_controls)
-        self.full_window_button = QPushButton()
-        self.full_window_button.setObjectName("previewFullWindowButton")
-        self.full_window_button.setFixedSize(32, 30)
-        self.full_window_button.setShortcut(QKeySequence("F11"))
-        self.full_window_button.clicked.connect(self._toggle_preview_full_window)
-        self._update_full_window_button()
-        tools_layout.addWidget(self.full_window_button)
-        canvas_layout.addWidget(
-            preview_tools, 0, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight
-        )
-        page_controls.hide()
+        viewport_layout.addWidget(self.preview, 0, 0)
+        self.preview_hint = QLabel("点击「生成预览」或按 F5")
+        self.preview_hint.setProperty("role", "secondary")
+        self.preview_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        viewport_layout.addWidget(self.preview_hint, 0, 0, Qt.AlignmentFlag.AlignCenter)
+        canvas_layout.addWidget(viewport, 1)
 
         preview_splitter.addWidget(output_panel)
         preview_splitter.addWidget(preview_canvas)
         preview_splitter.setStretchFactor(0, 0)
         preview_splitter.setStretchFactor(1, 1)
-        preview_splitter.setSizes([280, 1040])
+        preview_splitter.setSizes([252, 1020])
         preview_layout.addWidget(preview_splitter)
 
         splitter.addWidget(parameter_panel)
         splitter.addWidget(preview_panel)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([330, 570])
-        self.setCentralWidget(splitter)
+        splitter.setSizes([268, 450])
+        central = QWidget()
+        central_layout = QVBoxLayout(central)
+        central_layout.setContentsMargins(8, 6, 8, 6)
+        central_layout.addWidget(splitter)
+        self.setCentralWidget(central)
+
+        self.setTabOrder(remove_button, table)
+        self.setTabOrder(table, self.output_directory_edit)
+        self.setTabOrder(self.output_project_button, self.page_spin)
+        self.setTabOrder(self.page_spin, self.preview_button)
+        self.setTabOrder(self.preview_button, self.full_window_button)
+        self.setTabOrder(self.full_window_button, self.preview)
 
         remembered_directory = str(self._settings.value("output/last_directory", ""))
         preferred_directory = QStandardPaths.writableLocation(
@@ -1208,41 +1270,27 @@ class StandardWindow(MainWindow):
             else preferred_directory or str(Path.cwd())
         )
         self.output_directory_edit.setText(output_directory)
-        self.output_directory_edit.textChanged.connect(self._update_output_preview)
-        self.output_filename_edit.textChanged.connect(self._update_output_preview)
+        self.output_directory_edit.textChanged.connect(self._update_output_tooltips)
+        self.output_filename_edit.textChanged.connect(self._update_output_tooltips)
         self.output_filename_edit.textChanged.connect(self._filename_label_changed)
         self.output_directory_edit.editingFinished.connect(self._save_output_settings)
-        self._update_output_preview()
+        self._update_output_tooltips()
 
-        self.setStyleSheet(
-            "QTableWidget#moduleParameterTable {"
-            " gridline-color: palette(mid); alternate-background-color: palette(alternate-base); }"
-            "QTableWidget#moduleParameterTable QHeaderView::section {"
-            " padding: 4px 6px; background-color: palette(button); color: palette(button-text);"
-            " border: 0; border-right: 1px solid palette(mid); border-bottom: 1px solid palette(mid); }"
-            "QFrame#outputPanel { border: 1px solid palette(mid); border-radius: 4px; }"
-            "QLabel#previewTitle, QFrame#previewPageControls {"
-            " background: palette(window); color: palette(window-text);"
-            " border: 1px solid palette(mid); border-radius: 4px; margin: 5px; }"
-            "QLabel#previewTitle { padding: 4px 7px; }"
-            "QListWidget#parameterPresetList {"
-            " background-color: palette(base); color: palette(text);"
-            " border: 2px solid #5688c7; }"
-            "QListWidget#parameterPresetList::item {"
-            " background-color: palette(base); color: palette(text); padding: 4px 7px; }"
-            "QListWidget#parameterPresetList::item:hover { background: palette(alternate-base); }"
-            "QListWidget#parameterPresetList::item:selected {"
-            " background: palette(highlight); color: palette(highlighted-text); }"
-            "QPushButton[primary='true'] { background: #2f6fde; color: white;"
-            " border: 1px solid #245bb8; border-radius: 4px; padding: 6px 10px; }"
-            "QPushButton[primary='true']:hover { background: #3b7bea; }"
-            "QPushButton#previewFullWindowButton {"
-            " background: palette(window); color: palette(window-text);"
-            " border: 1px solid palette(mid); border-radius: 4px; padding: 5px 10px; }"
-            "QPushButton#previewFullWindowButton:hover { background: palette(alternate-base); }"
-            "QPushButton#previewFullWindowButton:pressed { background: palette(mid); }"
-            "QLabel[role='fieldLabel'] { font-size: 11px; color: palette(mid); }"
-        )
+    def _refresh_theme(self) -> None:
+        contrast = windows_contrast_enabled()
+        palette, stylesheet = editor_theme(QApplication.palette(), contrast=contrast)
+        self.parameter_table.setProperty("systemContrast", contrast)
+        self.parameter_table.viewport().setProperty("systemContrast", contrast)
+        self.setPalette(palette)
+        self.parameter_table.setPalette(palette)
+        self.preview.setPalette(palette)
+        self.setStyleSheet(stylesheet)
+        self.preview.setBackgroundBrush(palette.brush(
+            QPalette.ColorRole.Window if contrast else QPalette.ColorRole.Dark
+        ))
+        for icon, action in self._command_icons.items():
+            action.setIcon(command_icon(palette, icon))
+        self._update_full_window_button()
 
     def _add_empty_rows(self) -> None:
         self._add_module()
@@ -1265,10 +1313,8 @@ class StandardWindow(MainWindow):
             else "在当前窗口内铺满图纸预览 (F11)"
         )
 
-    def changeEvent(self, event) -> None:
-        super().changeEvent(event)
-        if event.type() == QEvent.Type.PaletteChange:
-            self._update_full_window_button()
+    def _schedule_theme_refresh(self, *_args) -> None:
+        self._theme_timer.start(0)
 
     def _mark_preview_stale(self) -> None:
         self._drawing_dirty = True
@@ -1388,12 +1434,10 @@ class StandardWindow(MainWindow):
         self._save_output_settings()
         return self._default_output_directory() / f"{self._filename_stem()}.json"
 
-    def _update_output_preview(self, *_args) -> None:
-        if not hasattr(self, "output_path_label"):
-            return
-        directory = self.output_directory_edit.text().strip() or "当前工作目录"
-        stem = self._filename_stem()
-        self.output_path_label.setText(f"{directory}\n{stem}.json  /  {stem}.xlsx  /  {stem}.dxf  /  {stem}.pdf")
+    def _update_output_tooltips(self, *_args) -> None:
+        directory = self.output_directory_edit.text().strip()
+        self.output_directory_edit.setToolTip(directory)
+        self.output_filename_edit.setToolTip(self._filename_stem())
 
     def _output_target(self, suffix: str) -> Path | None:
         self._save_output_settings()
@@ -1985,6 +2029,7 @@ class StandardWindow(MainWindow):
         self._reset_preview_pdf()
         self._mark_preview_stale()
         self.preview.scene().clear()
+        self.preview_hint.show()
         self.page_controls.hide()
         self._clear_rows()
         for module in self.project.modules:
@@ -2006,6 +2051,7 @@ class StandardWindow(MainWindow):
         self._reset_preview_pdf()
         self._mark_preview_stale()
         self.preview.scene().clear()
+        self.preview_hint.show()
         self.page_spin.setMaximum(1)
         self.page_controls.hide()
         self._clear_rows()
@@ -2099,6 +2145,7 @@ class StandardWindow(MainWindow):
             self.drawing_document, pdf_bytes, warning, reused, reused_pages = _run_background(progress, work)
             self.project = project
             self._drawing_dirty = False
+            self.preview_hint.hide()
             images = ()
             if pdf_bytes is not None and self._preview_cache_pages is previous_cache_pages:
                 reused_numbers = {index + 1 for index in self._pdf_page_cache.reused_page_indices}
@@ -2339,4 +2386,4 @@ class StandardWindow(MainWindow):
     def _preview_zoom(self, factor: float) -> None:
         if not self.drawing_document:
             return
-        self.preview.scale(factor, factor)
+        self.preview.zoom_by(factor)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QPushButton, QScrollArea, QTabBar, QVBoxLayout, QWidget,
@@ -16,19 +16,14 @@ from refracdraft.drawing.board_profiles import board_cut_edges, build_board_prof
 from refracdraft.drawing.multiface import machined_module
 from refracdraft.drawing.model import Dimension
 from refracdraft.geometry.primitives import Polyline, rectangle
+from refracdraft.ui.fluent import DIMENSION_COLORS, windows_contrast_enabled
 
 
 CUT_NAMES = ("类型 1 · 台阶", "类型 2 · 凹槽", "类型 3 · 斜切角", "类型 4 · 斜切台阶")
 CUT_DIMENSIONS = ("ab", "abcd", "ab", "abc")
-DIMENSION_COLORS = {
-    "a": ("#17669f", "#83c5ff"),
-    "b": ("#925713", "#ffc37e"),
-    "c": ("#1a7650", "#7fdfaf"),
-    "d": ("#8346a1", "#e4a9ff"),
-}
-
-
-def _dimension_color(letter: str, palette) -> QColor:
+def _dimension_color(letter: str, palette, *, contrast: bool) -> QColor:
+    if contrast:
+        return palette.text().color()
     return QColor(DIMENSION_COLORS[letter][int(palette.base().color().lightness() < 128)])
 
 
@@ -39,6 +34,9 @@ class OutlinePreview(QWidget):
         self.frame_height = height
         self.outline: Polyline | None = None
         self.dimensions: tuple[tuple[str, Dimension], ...] = ()
+        self.setObjectName("cutOutline")
+        self.setBackgroundRole(QPalette.ColorRole.Base)
+        self.setForegroundRole(QPalette.ColorRole.Text)
         self.setMinimumSize(450, 235)
         self.setAccessibleName("夹板面轮廓示意图")
 
@@ -108,8 +106,9 @@ class OutlinePreview(QWidget):
         painter.drawPolygon(QPolygonF([point(x, y) for x, y in self.outline.points]))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         dimensions = tuple(self.dimension_layout(point, scale))
+        contrast = windows_contrast_enabled()
         for letter, start, end, first, last, _ in dimensions:
-            painter.setPen(QPen(_dimension_color(letter, palette), 1))
+            painter.setPen(QPen(_dimension_color(letter, palette, contrast=contrast), 1))
             painter.drawLine(start, first)
             painter.drawLine(end, last)
             painter.drawLine(first, last)
@@ -117,7 +116,7 @@ class OutlinePreview(QWidget):
             painter.drawLine(first - tick, first + tick)
             painter.drawLine(last - tick, last + tick)
         for letter, start, end, _, _, label_rect in dimensions:
-            painter.setPen(_dimension_color(letter, palette))
+            painter.setPen(_dimension_color(letter, palette, contrast=contrast))
             painter.fillRect(label_rect, palette.base())
             painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, f"{letter}=0" if start == end else letter)
 
@@ -168,14 +167,17 @@ class CutControls:
 class BoardFaceDialog(QDialog):
     def __init__(self, module: ModuleParameters, profile: BoardFaceProfile | None, parent: QWidget):
         super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
         self.setWindowTitle(f"异形模块 · {module.module_id}")
-        self.resize(900, 490)
+        self.resize(860, 460)
         self.module = module
         self.active_face = CutFace.BOARD
         self.profile: BoardFaceProfile | None = profile
         self._all_cuts: list[CutControls] = []
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 8, 12, 10)
+        layout.setSpacing(6)
         self.faces = QTabBar()
         self.faces.setExpanding(False)
         for face in CutFace:
@@ -183,22 +185,29 @@ class BoardFaceDialog(QDialog):
         self.faces.setAccessibleName("加工面")
         layout.addWidget(self.faces)
         self.face_caption = QLabel()
+        self.face_caption.setProperty("role", "secondary")
+        self.face_caption.setWordWrap(True)
         layout.addWidget(self.face_caption)
         width, height, _ = self.module.cut_face_dimensions(self.active_face)
         self.preview = OutlinePreview(width, height, self)
         layout.addWidget(self.preview, 1)
 
         scroll = QScrollArea()
+        scroll.setObjectName("cutFields")
         scroll.setWidgetResizable(True)
         scroll.setMinimumHeight(108)
         scroll.setMaximumHeight(190)
         grid_widget = QWidget()
+        grid_widget.setObjectName("cutFieldContents")
         self.grid = QGridLayout(grid_widget)
+        self.grid.setContentsMargins(8, 6, 8, 6)
+        self.grid.setSpacing(6)
         self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         for column, label in enumerate(("轮廓类型", "a", "b", "c", "d", "剪切深度", "起切面", "旋转", "镜像", "")):
             header = QLabel(label)
+            header.setProperty("role", "heading")
             if label in DIMENSION_COLORS:
-                header.setStyleSheet(f"color: {_dimension_color(label, self.palette()).name()}; font-weight: 600;")
+                header.setProperty("dimension", label)
             self.grid.addWidget(header, 0, column)
         for column in range(1, 5):
             self.grid.setColumnStretch(column, 1)
@@ -219,6 +228,7 @@ class BoardFaceDialog(QDialog):
         )
         self.confirm = buttons.button(QDialogButtonBox.StandardButton.Ok)
         self.confirm.setText("确定")
+        self.confirm.setDefault(True)
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)

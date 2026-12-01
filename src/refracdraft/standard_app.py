@@ -132,7 +132,7 @@ def main() -> None:
 
     freeze_support()
     from PySide6.QtCore import QEvent, QPoint, QPointF, QTimer, Qt
-    from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QInputMethodEvent, QKeyEvent, QMouseEvent, QWheelEvent
+    from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QInputMethodEvent, QKeyEvent, QMouseEvent, QPalette, QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyleOptionViewItem, QWidget
 
@@ -160,11 +160,18 @@ def main() -> None:
 
     app.setWindowIcon(QIcon(str(resource_path("assets/RefracDraft.png"))))
     app_font_path = resource_path("assets/fonts/SourceHanSansSC-Regular.otf")
+    fallback_families = []
     if app_font_path.is_file():
         font_id = QFontDatabase.addApplicationFont(str(app_font_path))
-        families = QFontDatabase.applicationFontFamilies(font_id)
-        if families:
-            app.setFont(QFont(families[0], 9))
+        fallback_families = QFontDatabase.applicationFontFamilies(font_id)
+    families = (
+        ["Segoe UI Variable", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI"]
+        if sys.platform == "win32" else []
+    ) + fallback_families
+    if families:
+        font = QFont(app.font())
+        font.setFamilies(families)
+        app.setFont(font)
     window = StandardWindow()
     if smoke:
         trace.write_text("window created\n", encoding="utf-8")
@@ -234,8 +241,10 @@ def main() -> None:
                     raise ValueError("置顶按钮未在保持窗口可见的同时切换置顶")
             window.activateWindow()
             app.processEvents()
-            if any(action.text() == "预览" for action in window.main_toolbar.actions()):
-                raise ValueError("主工具栏仍有重复的预览按钮")
+            if any(action.text() in ("预览", "生成预览") for action in window.main_toolbar.actions()):
+                raise ValueError("主命令栏仍有重复的预览按钮")
+            if window.preview_hint.isVisible():
+                raise ValueError("生成后预览空白提示未隐藏")
             normal_size = window.size()
             window.full_window_button.click()
             app.processEvents()
@@ -255,12 +264,45 @@ def main() -> None:
                 QTest.qWait(50)
             if 1 not in window._preview_images:
                 raise ValueError("后台进程未生成第一页 PDF 预览")
+            window.resize(1280, 760)
+            app.processEvents()
             window.grab().save("RefracDraft-Standard-ui.png")
             trace.write_text("editor populated\n", encoding="utf-8")
             if len(window.rows) != 1:
                 raise ValueError("B2 示例未生成单个模块行")
             row = window.rows[0]
             table = window.parameter_table
+            window.resize(800, 580)
+            app.processEvents()
+            if window.size().width() > 800 or window.size().height() > 580:
+                raise ValueError(f"紧凑窗口未能缩小至 800 × 580：{window.size()}")
+            for control in (
+                window.browse_directory_button, window.open_directory_button,
+                window.output_dxf_button, window.output_pdf_button, window.output_project_button,
+                window.preview_button, window.full_window_button,
+            ):
+                if not control.isVisible() or not control.parentWidget().rect().contains(control.geometry()):
+                    raise ValueError(f"紧凑窗口中的命令被裁切：{control.accessibleName() or control.text()}")
+            if window.output_dxf_button.y() != window.output_pdf_button.y():
+                raise ValueError("DXF 和 PDF 导出按钮未并排")
+            if window.preview_button.mapTo(window.preview_canvas, QPoint()).y() >= window.preview.mapTo(
+                window.preview_canvas, QPoint()
+            ).y():
+                raise ValueError("预览命令挡住了图纸")
+            system_palette = app.palette()
+            if window.styleSheet():
+                try:
+                    dark_palette = QPalette(system_palette)
+                    dark_palette.setColor(QPalette.ColorRole.Window, QColor("#202020"))
+                    app.setPalette(dark_palette)
+                    QTest.qWait(30)
+                    if table.palette().base().color().lightness() >= 128 or table.palette().text().color().lightness() < 128:
+                        raise ValueError("深色主题未应用于参数表底色和文字")
+                    if window.preview.backgroundBrush().color().lightness() >= 128:
+                        raise ValueError("深色主题未应用于预览底板")
+                finally:
+                    app.setPalette(system_palette)
+                    QTest.qWait(30)
             window.resize(900, 700)
             app.processEvents()
             scroll_bar = table.horizontalScrollBar()
@@ -656,8 +698,8 @@ def main() -> None:
                 panel = capture_preset_area("#ff00ff")
                 if panel != capture_preset_area("#00ffff"):
                     raise ValueError("预设下拉菜单透出了底层表格")
-                if panel.pixelColor(panel.width() // 2, 0) != QColor("#5688c7"):
-                    raise ValueError("预设下拉菜单的蓝色边框未绘制")
+                if window.styleSheet() and panel.pixelColor(panel.width() // 2, 0) != window.palette().accent().color():
+                    raise ValueError("预设下拉菜单的主题强调色边框未绘制")
             finally:
                 underlay.hide()
                 underlay.deleteLater()
@@ -712,7 +754,7 @@ def main() -> None:
                 QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier
             ))
             if window.preview.geometry() != window.preview.parentWidget().rect():
-                raise ValueError("预览浮层占用了图纸视口高度")
+                raise ValueError("图纸没有占满预览视口")
             trace.write_text("table keyboard editing passed\n", encoding="utf-8")
             table.item(0, length_column).setText("456")
             table.item(added, length_column).setText("300")
