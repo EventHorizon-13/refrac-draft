@@ -148,6 +148,20 @@ def main() -> None:
     from pathlib import Path
 
     freeze_support()
+    if len(sys.argv) == 5 and sys.argv[1] == "--apply-update":
+        from refracdraft.updater import apply_update
+        try:
+            apply_update(*sys.argv[2:])
+        except Exception as exc:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, str(exc), "RefracDraft 更新失败", 0x10)
+            raise SystemExit(1)
+        return
+    if len(sys.argv) == 4 and sys.argv[1] == "--cleanup-update":
+        from threading import Thread
+        from refracdraft.updater import cleanup_update
+        Thread(target=cleanup_update, args=tuple(sys.argv[2:]), daemon=True).start()
+        sys.argv = sys.argv[:1]
     from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt
     from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QInputMethodEvent, QKeyEvent, QMouseEvent, QPainter, QPalette, QWheelEvent
     from PySide6.QtTest import QTest

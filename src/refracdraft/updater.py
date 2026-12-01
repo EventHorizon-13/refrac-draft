@@ -366,8 +366,18 @@ def install_files(stage, target, launch):
             if existed:
                 previous.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(destination, previous)
-            changed.append((destination, previous if existed else None))
-            shutil.copy2(source, destination)
+            # Stage each replacement beside its target so os.replace is atomic.
+            from tempfile import NamedTemporaryFile
+            with NamedTemporaryFile(prefix=".refracdraft-", dir=destination.parent, delete=False) as output:
+                temporary = Path(output.name)
+            try:
+                with temporary.open("wb") as output, source.open("rb") as input_file:
+                    shutil.copyfileobj(input_file, output, CHUNK)
+                shutil.copystat(source, temporary)
+                temporary.replace(destination)
+                changed.append((destination, previous if existed else None))
+            finally:
+                temporary.unlink(missing_ok=True)
         launch()
     except BaseException:
         for destination, previous in reversed(changed):
