@@ -285,10 +285,13 @@ def main() -> None:
                     raise ValueError(f"紧凑窗口中的命令被裁切：{control.accessibleName() or control.text()}")
             if window.output_dxf_button.y() != window.output_pdf_button.y():
                 raise ValueError("DXF 和 PDF 导出按钮未并排")
-            if window.preview_button.mapTo(window.preview_canvas, QPoint()).y() >= window.preview.mapTo(
-                window.preview_canvas, QPoint()
-            ).y():
-                raise ValueError("预览命令挡住了图纸")
+            preview_top = window.preview.mapTo(window.preview_canvas, QPoint())
+            command_top = window.preview_button.mapTo(window.preview_canvas, QPoint())
+            if (command_top.y() < preview_top.y() or command_top.y() - preview_top.y() > 16
+                or command_top.x() < preview_top.x()):
+                raise ValueError("预览命令未悬浮在预览区顶部")
+            if window.preview.height() < window.preview_canvas.height() - 4:
+                raise ValueError("悬浮命令仍占用独立的预览标题行")
             system_palette = app.palette()
             if window.styleSheet():
                 try:
