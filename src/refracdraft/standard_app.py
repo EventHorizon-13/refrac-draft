@@ -249,8 +249,16 @@ def main() -> None:
             window.full_window_button.click()
             from tempfile import TemporaryDirectory
             from PySide6.QtCore import QSettings
-            from PySide6.QtWidgets import QDialog, QDialogButtonBox
+            from PySide6.QtWidgets import QAbstractSpinBox, QCheckBox, QDialog, QDialogButtonBox
+            if window.page_spin.buttonSymbols() != QAbstractSpinBox.ButtonSymbols.NoButtons:
+                raise ValueError("页码输入框仍显示上下按钮")
+            if window.parameter_table.verticalHeader().defaultAlignment() != Qt.AlignmentFlag.AlignCenter:
+                raise ValueError("行号没有居中")
+            for button in (window.output_dxf_button, window.output_pdf_button, window.output_project_button):
+                if button.icon().isNull():
+                    raise ValueError("导出按钮缺少格式图标")
             real_settings = window._settings
+            real_print_filename = window._print_filename
             try:
                 with TemporaryDirectory(prefix="refracdraft-title-settings-") as settings_dir:
                     settings_path = str(Path(settings_dir) / "settings.ini")
@@ -260,21 +268,28 @@ def main() -> None:
                         dialog = app.activeModalWidget()
                         if isinstance(dialog, QDialog):
                             field = dialog.findChild(QLineEdit, "titleField_制图")
-                            if field is not None:
+                            check = dialog.findChild(QCheckBox, "titlePrintFilenameCheck")
+                            if field is not None and check is not None:
                                 field.setText("记忆测试")
+                                check.setChecked(True)
                                 dialog.accept()
+                            else:
+                                dialog.reject()
 
                     QTimer.singleShot(0, accept_title)
                     window._edit_title_block()
                     if window._remembered_title_fields().get("制图") != "记忆测试":
                         raise ValueError("标题栏属性没有默认记忆")
                     window._settings = QSettings(settings_path, QSettings.Format.IniFormat)
+                    if not window._settings.value("output/print_filename", False, type=bool) or not window._print_filename:
+                        raise ValueError("标题栏文件名选项未保存")
                     window._saved_snapshot = window._project_snapshot()
                     window.new_project()
                     if window.project.metadata.title_block_fields.get("制图") != "记忆测试":
                         raise ValueError("新建项目未继承已记忆的标题栏属性")
             finally:
                 window._settings = real_settings
+                window._print_filename = real_print_filename
                 window.project = Project()
                 window._saved_snapshot = window._project_snapshot()
             # Exercise the export success dialog without launching a desktop app.

@@ -219,7 +219,23 @@ COMMAND_STROKES = {
 }
 
 
-def command_icon(palette: QPalette, name: str) -> QIcon:
+# Restrained export-format accents; keep the button surfaces neutral.
+EXPORT_ICON_COLORS = {
+    "dxf": ("#536C83", "#A5BED2"),
+    "pdf": ("#9A5147", "#E2A59A"),
+    "project": ("#70685D", "#C3B7A6"),
+}
+_FILE_OUTLINE = ((3.5, 1.75), (9, 1.75), (12.5, 5.25), (12.5, 14.25), (3.5, 14.25), (3.5, 1.75))
+_FILE_FOLD = ((9, 1.75), (9, 5.25), (12.5, 5.25))
+COMMAND_STROKES.update({
+    "dxf": (_FILE_OUTLINE, _FILE_FOLD, ((5.5, 11), (8, 7.5), (10.5, 11), (5.5, 11))),
+    "pdf": (_FILE_OUTLINE, _FILE_FOLD, ((5.5, 8), (10.5, 8)), ((5.5, 10.5), (10.5, 10.5))),
+    "project": (((2, 4), (6, 4), (7.5, 5.5), (14, 5.5), (14, 13), (2, 13), (2, 4)),
+                ((8, 5.5), (8, 9)), ((7, 9), (9, 9))),
+})
+
+
+def command_icon(palette: QPalette, name: str, *, contrast: bool = False) -> QIcon:
     icon = QIcon()
     for mode, group in ((QIcon.Mode.Normal, QPalette.ColorGroup.Active),
                         (QIcon.Mode.Disabled, QPalette.ColorGroup.Disabled)):
@@ -229,7 +245,11 @@ def command_icon(palette: QPalette, name: str) -> QIcon:
             pixmap.fill(Qt.GlobalColor.transparent)
             painter = QPainter(pixmap)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            pen = QPen(palette.color(group, QPalette.ColorRole.ButtonText), 1.2)
+            color = palette.color(group, QPalette.ColorRole.ButtonText)
+            if name in EXPORT_ICON_COLORS and mode == QIcon.Mode.Normal and not contrast:
+                dark = palette.color(QPalette.ColorRole.Window).lightness() < 128
+                color = QColor(EXPORT_ICON_COLORS[name][dark])
+            pen = QPen(color, 1.3 if name in EXPORT_ICON_COLORS else 1.2)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)

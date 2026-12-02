@@ -43,6 +43,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
+    QAbstractSpinBox,
     QApplication,
     QCheckBox,
     QDialog,
@@ -1144,6 +1145,7 @@ class StandardWindow(MainWindow):
         table.horizontalHeader().setMinimumSectionSize(38)
         table.verticalHeader().setDefaultSectionSize(max(28, table.fontMetrics().height() + 10))
         table.verticalHeader().setMinimumWidth(32)
+        table.verticalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
         table.setMinimumHeight(132)
         for column, spec in enumerate(COLUMN_SPECS):
             width = COMPACT_COLUMN_WIDTHS.get(spec.key, spec.width)
@@ -1175,9 +1177,6 @@ class StandardWindow(MainWindow):
         output_layout = QVBoxLayout(output_panel)
         output_layout.setContentsMargins(12, 10, 12, 12)
         output_layout.setSpacing(7)
-        workspace_heading = QLabel("工作区")
-        workspace_heading.setProperty("role", "heading")
-        output_layout.addWidget(workspace_heading)
 
         directory_label = QLabel("工作目录")
         directory_label.setProperty("role", "secondary")
@@ -1207,11 +1206,7 @@ class StandardWindow(MainWindow):
         filename_label.setBuddy(self.output_filename_edit)
         self.output_filename_edit.setPlaceholderText("不含扩展名")
         output_layout.addWidget(self.output_filename_edit)
-        self.print_filename_check = QCheckBox("图框左下角显示文件名")
-        self.print_filename_check.setChecked(self._settings.value("output/print_filename", False, type=bool))
-        self.print_filename_check.toggled.connect(self._filename_label_changed)
-        self.print_filename_check.toggled.connect(self._save_output_settings)
-        output_layout.addWidget(self.print_filename_check)
+        self._print_filename = self._settings.value("output/print_filename", False, type=bool)
         title_button = QPushButton("标题栏属性…")
         title_button.clicked.connect(self._edit_title_block)
         output_layout.addWidget(title_button)
@@ -1265,6 +1260,8 @@ class StandardWindow(MainWindow):
         page_label.setProperty("role", "secondary")
         page_row.addWidget(page_label)
         self.page_spin = PageSpinBox()
+        self.page_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.page_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.page_spin.setMinimum(1)
         self.page_spin.setMaximum(1)
         page_label.setBuddy(self.page_spin)
@@ -1358,6 +1355,13 @@ class StandardWindow(MainWindow):
         ))
         for icon, action in self._command_icons.items():
             action.setIcon(command_icon(palette, icon))
+        for name, button in (
+            ("dxf", self.output_dxf_button),
+            ("pdf", self.output_pdf_button),
+            ("project", self.output_project_button),
+        ):
+            button.setIcon(command_icon(palette, name, contrast=contrast))
+            button.setIconSize(QSize(16, 16))
         self._update_full_window_button()
 
     def _add_empty_rows(self) -> None:
@@ -1522,6 +1526,10 @@ class StandardWindow(MainWindow):
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
         layout.addLayout(grid)
+        print_filename = QCheckBox("图框左下角显示文件名")
+        print_filename.setObjectName("titlePrintFilenameCheck")
+        print_filename.setChecked(self._print_filename)
+        layout.addWidget(print_filename)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确定")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
@@ -1535,7 +1543,11 @@ class StandardWindow(MainWindow):
             self._settings.setValue("title_block/fields", json.dumps(
                 {key: value for key, value in updated.items() if key in TITLE_BLOCK_FIELDS}, ensure_ascii=False))
             self._settings.sync()
-            if updated != fields:
+            filename_changed = self._print_filename != print_filename.isChecked()
+            self._print_filename = print_filename.isChecked()
+            self._save_output_settings()
+            self._settings.sync()
+            if updated != fields or filename_changed:
                 self.project.metadata = self.project.metadata.model_copy(update={"title_block_fields": updated})
                 self._mark_preview_stale()
                 refresh = self.drawing_document is not None
@@ -1579,10 +1591,10 @@ class StandardWindow(MainWindow):
         self._settings.setValue(
             "output/last_directory", self.output_directory_edit.text().strip()
         )
-        self._settings.setValue("output/print_filename", self.print_filename_check.isChecked())
+        self._settings.setValue("output/print_filename", self._print_filename)
 
     def _filename_label(self) -> str:
-        return self._filename_stem() if self.print_filename_check.isChecked() else ""
+        return self._filename_stem() if self._print_filename else ""
 
     def _filename_label_changed(self, *_args) -> None:
         if self.drawing_document and self.drawing_document.filename_label != self._filename_label():
@@ -2571,7 +2583,7 @@ class StandardWindow(MainWindow):
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             progress.advance("正在写入 DXF…")
-            label = path.stem if self.print_filename_check.isChecked() else ""
+            label = path.stem if self._print_filename else ""
             drawing = replace(self.drawing_document, filename_label=label)
             reference = self.reference_dxf
             with self._paired_export(path) as staged:
@@ -2601,7 +2613,7 @@ class StandardWindow(MainWindow):
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             font_directory = self._pdf_font_directory()
-            label = path.stem if self.print_filename_check.isChecked() else ""
+            label = path.stem if self._print_filename else ""
             same_label = label == self.drawing_document.filename_label
             reuse_pdf = same_label and self._preview_pdf is not None and self._preview_pdf[0] == font_directory
             with self._paired_export(path) as staged:
