@@ -1,4 +1,4 @@
-"""Windows 11-inspired styling for the Standard editor's Qt widgets."""
+"""Paper/Soot design tokens for the Standard editor."""
 
 from __future__ import annotations
 
@@ -40,19 +40,24 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         return system, ""
 
     dark = system.color(QPalette.ColorRole.Window).lightness() < 128
+    # Paper reference: base #F9F5EE, surface 50, line 200, text-2 700.
+    # Soot is a derived dark counterpart; drafting colors stay independent.
     window, surface, workspace = (
-        ("#202020", "#282828", "#181818") if dark else ("#f3f3f3", "#ffffff", "#e9edf1")
+        ("#1E1C19", "#2B2925", "#171613") if dark else ("#F9F5EE", "#EFEDE9", "#E5E1DD")
     )
-    header, alternate = ("#252525", "#2d2d2d") if dark else ("#f8f8f8", "#fafafa")
-    text, secondary, muted = ("#f5f5f5", "#c4c4c4", "#a1a1a1") if dark else ("#1b1b1b", "#505050", "#666666")
-    stroke, grid = ("#444444", "#393939") if dark else ("#dedede", "#e9e9e9")
-    control, control_stroke = ("#323232", "#646464") if dark else ("#fefefe", "#858585")
-    hover, pressed = ("#3d3d3d", "#494949") if dark else ("#eaeaea", "#e0e0e0")
+    header, alternate = ("#302E29", "#272521") if dark else ("#E5E1DD", "#F4F1EB")
+    text, secondary, muted = (
+        ("#F9F5EE", "#C1BDB7", "#A8A49E") if dark else ("#171613", "#5B5853", "#75726C")
+    )
+    stroke, grid = ("#423F3B", "#423F3B") if dark else ("#D4D0CB", "#D4D0CB")
+    control, control_stroke = ("#2B2925", "#75726C") if dark else ("#EFEDE9", "#A8A49E")
+    hover, pressed = ("#423F3B", "#5B5853") if dark else ("#E5E1DD", "#D4D0CB")
     accent, accent_hover, accent_pressed, on_accent = (
-        ("#60cdff", "#7ad5ff", "#51b7e3", "#10202a") if dark
-        else ("#005fb8", "#0054a5", "#00478a", "#ffffff")
+        ("#F9F5EE", "#E5E1DD", "#C1BDB7", "#171613") if dark
+        else ("#171613", "#2B2925", "#423F3B", "#F9F5EE")
     )
-    selection = "#234a61" if dark else "#dcecff"
+    selection = "#423F3B" if dark else "#D4D0CB"
+    focus = "#C1BDB7" if dark else "#5B5853"
     palette = QPalette(system)
     for role, color in (
         (QPalette.ColorRole.Window, window),
@@ -65,9 +70,11 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         (QPalette.ColorRole.Text, text),
         (QPalette.ColorRole.PlaceholderText, muted),
         (QPalette.ColorRole.Mid, control_stroke),
+        (QPalette.ColorRole.ToolTipBase, surface),
+        (QPalette.ColorRole.ToolTipText, text),
         (QPalette.ColorRole.Highlight, selection),
         (QPalette.ColorRole.HighlightedText, text),
-        (QPalette.ColorRole.Accent, accent),
+        (QPalette.ColorRole.Accent, focus),
         (QPalette.ColorRole.Link, accent),
     ):
         palette.setColor(role, QColor(color))
@@ -84,34 +91,34 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         }}
         QToolBar {{
             background: {window}; border: 0; border-bottom: 1px solid {stroke};
-            padding: 3px 8px; spacing: 2px;
+            padding: 6px 10px; spacing: 3px;
         }}
         QToolBar::separator {{ width: 1px; background: {stroke}; margin: 6px 6px; }}
         QToolBar QToolButton {{
-            min-height: 22px; padding: 3px 7px; border: 1px solid transparent;
-            border-radius: 4px; color: {text};
+            min-height: 24px; padding: 4px 8px; border: 1px solid transparent;
+            border-radius: 6px; color: {text};
         }}
         QToolBar QToolButton:hover {{ background: {hover}; }}
         QToolBar QToolButton:pressed {{ background: {pressed}; }}
         QToolBar QToolButton:checked {{ color: {text}; background: {selection}; }}
-        QToolBar QToolButton:focus {{ border-color: {accent}; }}
+        QToolBar QToolButton:focus {{ border-color: {focus}; }}
         QToolBar QToolButton:disabled {{ color: {muted}; }}
 
         QFrame[panel="true"] {{ background: {surface}; border: 1px solid {stroke}; border-radius: 8px; }}
         QLabel {{ color: {text}; }}
-        QLabel[role="heading"] {{ color: {text}; font-weight: 600; }}
+        QLabel[role="heading"] {{ color: {text}; font-size: 14px; font-weight: 600; }}
         QLabel[role="secondary"] {{ color: {secondary}; }}
         QLabel[role="error"] {{ color: {"#ffb0b0" if dark else "#a4262c"}; }}
         QStatusBar {{ background: {window}; color: {text}; border-top: 1px solid {stroke}; }}
         QStatusBar::item {{ border: 0; }}
 
         QPushButton {{
-            min-height: 20px; padding: 3px 8px; color: {text}; background: {control};
-            border: 1px solid {stroke}; border-bottom-color: {control_stroke}; border-radius: 4px;
+            min-height: 22px; padding: 4px 10px; color: {text}; background: {control};
+            border: 1px solid {stroke};  border-radius: 6px;
         }}
         QPushButton:hover {{ background: {hover}; }}
         QPushButton:pressed, QPushButton:checked {{ background: {pressed}; }}
-        QPushButton:focus {{ border: 1px solid {accent}; }}
+        QPushButton:focus {{ border: 1px solid {focus}; }}
         QPushButton:disabled {{ color: {muted}; background: {header}; border: 1px solid {stroke}; }}
         QPushButton[primary="true"], QPushButton:default {{
             background: {accent}; color: {on_accent}; border: 1px solid {accent};
@@ -123,19 +130,19 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
             color: {muted}; background: {header}; border-color: {stroke};
         }}
         QLineEdit, QComboBox, QSpinBox {{
-            min-height: 20px; padding: 3px 7px; color: {text}; background: {control};
-            border: 1px solid {stroke}; border-bottom-color: {control_stroke}; border-radius: 4px;
+            min-height: 22px; padding: 4px 7px; color: {text}; background: {control};
+            border: 1px solid {stroke};  border-radius: 6px;
         }}
-        QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {accent}; }}
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {focus}; }}
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {muted}; background: {header}; }}
         QLineEdit[cellEditor="true"], QLineEdit[cellEditor="true"]:focus {{
-            min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {accent}; outline: none;
-            background: {selection}; color: {text}; selection-background-color: {accent}; selection-color: {on_accent};
+            min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {focus}; outline: none;
+            background: {surface}; color: {text}; selection-background-color: {accent}; selection-color: {on_accent};
         }}
         QPushButton#boardFaceProfileButton {{ min-height: 0; padding: 1px 4px; margin: 2px 4px; }}
         QPushButton#previewFullWindowButton {{ padding-left: 2px; padding-right: 2px; }}
         QCheckBox {{ color: {text}; }}
-        QCheckBox:focus {{ outline: 1px solid {accent}; }}
+        QCheckBox:focus {{ outline: 1px solid {focus}; }}
 
         QTableWidget#moduleParameterTable {{
             border: 0; background: {surface}; color: {text}; gridline-color: {grid};
@@ -150,7 +157,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         }}
         QTableCornerButton::section {{ background: {header}; border: 0; border-bottom: 1px solid {stroke}; }}
         QListWidget#parameterPresetList {{
-            background: {surface}; color: {text}; border: 1px solid {accent};
+            background: {surface}; color: {text}; border: 1px solid {focus};
         }}
         QListWidget#parameterPresetList::item {{ padding: 4px 7px; }}
         QListWidget#parameterPresetList::item:hover {{ background: {hover}; }}
@@ -158,10 +165,17 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
 
         QPlainTextEdit#taskLog {{
             background: {workspace}; color: {text}; border: 1px solid {stroke};
-            border-radius: 4px; padding: 4px; selection-background-color: {selection};
+            border-radius: 6px; padding: 4px; selection-background-color: {selection};
             selection-color: {text};
         }}
-        QFrame#previewHeader {{ background: {surface}; border: 1px solid {stroke}; border-radius: 4px; }}
+        QWidget#parameterHeader, QFrame#previewHeader {{ background: {surface}; border: 0; border-bottom: 1px solid {stroke}; }}
+        QSplitter::handle {{ background: transparent; }}
+        QSplitter::handle:hover {{ background: {stroke}; }}
+        QMenu {{ background: {surface}; color: {text}; border: 1px solid {stroke}; padding: 4px; }}
+        QMenu::item {{ padding: 5px 20px 5px 12px; }}
+        QMenu::item:selected {{ background: {selection}; color: {text}; }}
+        QMenu::separator {{ height: 1px; background: {stroke}; margin: 4px 8px; }}
+        QToolTip {{ background: {surface}; color: {text}; border: 1px solid {stroke}; padding: 4px; }}
         QGraphicsView#drawingPreview {{ background: {workspace}; border: 0; }}
         QScrollBar {{ background: {header}; border: 0; margin: 0; }}
         QScrollBar:vertical {{ width: 12px; }}
@@ -174,7 +188,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         QWidget#cutOutline {{ background: {surface}; color: {text}; }}
         {dimension_headers}
-        QScrollArea#cutFields {{ background: {surface}; border: 1px solid {stroke}; border-radius: 4px; }}
+        QScrollArea#cutFields {{ background: {surface}; border: 1px solid {stroke}; border-radius: 6px; }}
         QWidget#cutFieldContents {{ background: {surface}; }}
         QTabBar::tab {{
             background: {header}; color: {secondary}; padding: 5px 12px;
@@ -182,9 +196,9 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         }}
         QTabBar::tab:hover {{ background: {hover}; }}
         QTabBar::tab:selected {{ color: {text}; border-bottom-color: {accent}; }}
-        QTabBar::tab:focus {{ border-color: {accent}; }}
+        QTabBar::tab:focus {{ border-color: {focus}; }}
         QProgressBar {{
-            min-height: 15px; border: 1px solid {stroke}; border-radius: 4px;
+            min-height: 15px; border: 1px solid {stroke}; border-radius: 6px;
             background: {alternate}; color: {text}; text-align: center;
         }}
         QProgressBar::chunk {{ background: {selection}; border-radius: 3px; }}
