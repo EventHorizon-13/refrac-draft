@@ -1392,12 +1392,8 @@ class StandardWindow(MainWindow):
         self.preview.setPalette(palette)
         self.setStyleSheet(stylesheet)
         if self.caption_bar is not None:
-            self.caption_bar.setPalette(palette)
+            self.caption_bar.set_theme(palette, contrast=contrast)
             self.caption_bar.sync_pin(self.stay_on_top_action.isChecked())
-            self.caption_bar.update()
-            self.caption_bar.title.update()
-            for button in self.caption_bar.buttons.values():
-                button.update()
         self._log_highlighter.error_color = palette.text().color() if contrast else QColor(
             "#F17661" if palette.window().color().lightness() < 128 else "#9E2D21"
         )

@@ -532,6 +532,39 @@ def main() -> None:
                             expected_accent = tokens[4 if appearance_mode == "dark" else 0]
                             if f"background: {expected_accent}" not in window.styleSheet():
                                 raise ValueError(f"主题强调背景未应用：{appearance_theme}/{appearance_mode}")
+                            if window.caption_bar is not None:
+                                from refracdraft.ui.caption_bar import CAPTION_ICON_SIZE
+                                bar = window.caption_bar
+                                expected_bg = QColor("#13110F" if appearance_mode == "dark" else "#F9F5EE")
+                                expected_fg = QColor("#EFEDE9" if appearance_mode == "dark" else "#13110F")
+                                if bar.colors.background != expected_bg or bar.colors.foreground != expected_fg:
+                                    raise ValueError(f"标题栏主题色未同步：{appearance_theme}/{appearance_mode}")
+                                title_image = bar.title.grab().toImage()
+                                if title_image.pixelColor(0, 0) != expected_bg:
+                                    raise ValueError("标题栏文字区域底色不一致")
+                                for kind, button in bar.buttons.items():
+                                    # Inspect actual rendering even if the OS palette differs.
+                                    button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+                                    button.clearFocus()
+                                    image = button.grab().toImage().scaled(button.width(), button.height())
+                                    bg = bar.colors.selected if button.isChecked() else expected_bg
+                                    if image.pixelColor(1, 1) != bg or image.pixelColor(image.width()-2, 1) != bg:
+                                        raise ValueError(f"{kind} 标题栏按钮背景不一致")
+                                    points = []
+                                    for y in range(5, image.height()-5):
+                                        for x in range(5, image.width()-5):
+                                            c = image.pixelColor(x, y)
+                                            if max(abs(c.red()-bg.red()), abs(c.green()-bg.green()), abs(c.blue()-bg.blue())) > 45:
+                                                points.append((x,y))
+                                    if not points:
+                                        raise ValueError(f"{kind} 标题栏图标不可见")
+                                    width = max(x for x,y in points) - min(x for x,y in points) + 1
+                                    if not CAPTION_ICON_SIZE - 2 <= width <= CAPTION_ICON_SIZE + 2:
+                                        raise ValueError(f"{kind} 标题栏图标宽度异常：{width}")
+                                    if kind != "minimize":
+                                        height = max(y for x,y in points) - min(y for x,y in points) + 1
+                                        if not CAPTION_ICON_SIZE - 2 <= height <= CAPTION_ICON_SIZE + 2:
+                                            raise ValueError(f"{kind} 标题栏图标高度异常：{height}")
                     window._appearance_mode = "system"
                     window._appearance_theme = "paper"
                     window._refresh_theme()

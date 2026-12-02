@@ -4,14 +4,43 @@ from __future__ import annotations
 import ctypes
 import sys
 from ctypes import wintypes
+from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
 from PySide6.QtWidgets import QApplication, QAbstractButton, QHBoxLayout, QSizePolicy, QWidget
 
 
 CAPTION_HEIGHT = 34
 CAPTION_BUTTON_WIDTH = 46
+CAPTION_ICON_SIZE = 12
+CAPTION_ICON_STROKE = 1.2
+
+
+@dataclass(frozen=True)
+class CaptionColors:
+    background: QColor
+    foreground: QColor
+    hover: QColor
+    selected: QColor
+    focus: QColor
+    close_hover: QColor
+    close_pressed: QColor
+    close_foreground: QColor
+
+    @classmethod
+    def from_palette(cls, palette: QPalette, *, contrast: bool = False):
+        # Copy explicit values before QSS can substitute the OS palette on children.
+        bg = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window)
+        fg = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText)
+        selected = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight)
+        focus = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Accent)
+        if contrast:
+            return cls(bg, fg, selected, selected, focus, selected, selected,
+                       palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText))
+        dark = bg.lightness() < 128
+        return cls(bg, fg, QColor("#2B2925" if dark else "#E5E1DD"), selected, focus,
+                   QColor("#BA3B2C"), QColor("#9E2D21"), QColor("#F9F5EE"))
 
 
 class CaptionButton(QAbstractButton):
@@ -20,7 +49,8 @@ class CaptionButton(QAbstractButton):
         self.kind = kind
         self.setObjectName("caption_" + kind)
         self.setFixedSize(CAPTION_BUTTON_WIDTH, CAPTION_HEIGHT)
-        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self._keyboard_focus = False
         self.setMouseTracking(True)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setAccessibleName({"pin": "窗口置顶", "minimize": "最小化",
@@ -37,50 +67,60 @@ class CaptionButton(QAbstractButton):
         super().leaveEvent(event)
         self.update()
 
+    def focusInEvent(self, event):
+        self._keyboard_focus = event.reason() in (
+            Qt.FocusReason.TabFocusReason, Qt.FocusReason.BacktabFocusReason,
+            Qt.FocusReason.ShortcutFocusReason,
+        )
+        super().focusInEvent(event)
+        self.update()
+
+    def focusOutEvent(self, event):
+        self._keyboard_focus = False
+        super().focusOutEvent(event)
+        self.update()
+
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        palette = self.palette()
-        fg = palette.windowText().color()
-        bg = palette.window().color()
-        dark = bg.lightness() < 128
+        colors = self.parentWidget().colors
+        fg = colors.foreground
+        bg = colors.background
         if self.kind == "close" and (self.underMouse() or self.isDown()):
-            bg = QColor("#9E2D21" if self.isDown() else "#BA3B2C")
-            fg = QColor("#F9F5EE")
+            bg = colors.close_pressed if self.isDown() else colors.close_hover
+            fg = colors.close_foreground
         elif self.isDown() or self.isChecked():
-            bg = palette.highlight().color()
+            bg = colors.selected
         elif self.underMouse():
-            bg = QColor("#2B2925" if dark else "#E5E1DD")
+            bg = colors.hover
         p.fillRect(self.rect(), bg)
-        if self.hasFocus() and not self.underMouse():
-            p.setPen(QPen(palette.accent().color(), 1))
-            p.drawRect(self.rect().adjusted(1, 1, -2, -2))
+        if self.hasFocus() and self._keyboard_focus:
+            p.setPen(QPen(colors.focus, 1))
+            p.drawRect(self.rect().adjusted(3, 3, -4, -4))
         p.translate(self.width() / 2, self.height() / 2)
-        pen = QPen(fg, 1.15, Qt.PenStyle.SolidLine,
-                   Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
-        p.setPen(pen)
+        p.scale(CAPTION_ICON_SIZE / 12, CAPTION_ICON_SIZE / 12)
+        p.setPen(QPen(fg, CAPTION_ICON_STROKE, Qt.PenStyle.SolidLine,
+                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
         if self.kind == "pin":
-            # Same 12-pixel optical box and stroke as the other window symbols.
-            if self.isChecked():
-                p.setBrush(fg)
-            p.drawPolygon(QPolygonF([QPointF(-3, -5), QPointF(3, -5),
-                                    QPointF(1.5, -2), QPointF(1.5, 0),
-                                    QPointF(4, 2), QPointF(-4, 2),
-                                    QPointF(-1.5, 0), QPointF(-1.5, -2)]))
+            # Outline in both states: selection is communicated by the background.
+            p.drawPolygon(QPolygonF([QPointF(-3.5, -5.5), QPointF(3.5, -5.5),
+                                    QPointF(2, -2.5), QPointF(2, 0),
+                                    QPointF(5.5, 2), QPointF(-5.5, 2),
+                                    QPointF(-2, 0), QPointF(-2, -2.5)]))
             p.drawLine(QPointF(0, 2), QPointF(0, 5.5))
         elif self.kind == "minimize":
-            p.drawLine(QPointF(-5, 0), QPointF(5, 0))
+            p.drawLine(QPointF(-5.5, 0), QPointF(5.5, 0))
         elif self.kind == "maximize":
             if self.window().isMaximized():
-                p.drawPolyline(QPolygonF([QPointF(-2, -5), QPointF(5, -5),
-                                          QPointF(5, 2), QPointF(3, 2)]))
-                p.drawRect(QRectF(-5, -2, 8, 7))
+                p.drawPolyline(QPolygonF([QPointF(-2, -5.5), QPointF(5.5, -5.5),
+                                          QPointF(5.5, 2), QPointF(2.5, 2)]))
+                p.drawRect(QRectF(-5.5, -2.5, 8, 8))
             else:
-                p.drawRect(QRectF(-4.5, -4.5, 9, 9))
+                p.drawRect(QRectF(-5.5, -5.5, 11, 11))
         elif self.kind == "close":
-            p.drawLine(QPointF(-4.5, -4.5), QPointF(4.5, 4.5))
-            p.drawLine(QPointF(-4.5, 4.5), QPointF(4.5, -4.5))
+            p.drawLine(QPointF(-5.5, -5.5), QPointF(5.5, 5.5))
+            p.drawLine(QPointF(-5.5, 5.5), QPointF(5.5, -5.5))
         p.end()
 
 
@@ -93,9 +133,11 @@ class CaptionTitle(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
+        colors = self.parentWidget().colors
+        p.fillRect(self.rect(), colors.background)
         icon = self.owner.windowIcon()
         icon.paint(p, 10, (self.height() - 16) // 2, 16, 16)
-        p.setPen(self.palette().windowText().color())
+        p.setPen(colors.foreground)
         rect = self.rect().adjusted(33, 0, -6, 0)
         text = self.fontMetrics().elidedText(self.owner.windowTitle(), Qt.TextElideMode.ElideRight,
                                              max(0, rect.width()))
@@ -110,8 +152,8 @@ class CaptionBar(QWidget):
         self.pin_action = pin_action
         self.setObjectName("customCaptionBar")
         self.setFixedHeight(CAPTION_HEIGHT)
-        self.setAutoFillBackground(True)
-        self.setBackgroundRole(self.backgroundRole())
+        self.colors = CaptionColors.from_palette(owner.palette())
+        self.setAutoFillBackground(False)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -131,6 +173,18 @@ class CaptionBar(QWidget):
         owner.windowIconChanged.connect(self.title.update)
         self.sync_pin(pin_action.isChecked())
         self.press_pos = None
+
+    def set_theme(self, palette: QPalette, *, contrast: bool = False):
+        self.colors = CaptionColors.from_palette(palette, contrast=contrast)
+        self.update()
+        self.title.update()
+        for button in self.buttons.values():
+            button.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), self.colors.background)
+        p.end()
 
     def _toggle_pin(self, _checked=False):
         self.pin_action.trigger()
