@@ -12,6 +12,7 @@ from queue import Empty, SimpleQueue
 from tempfile import TemporaryDirectory
 import json
 import re
+import sys
 
 from PySide6.QtCore import (
     QByteArray, QEvent, QEventLoop, QItemSelectionModel, QPersistentModelIndex, QPointF, QRect,
@@ -34,6 +35,7 @@ from PySide6.QtGui import (
     QRegularExpressionValidator,
     QShortcut,
     QTextCharFormat,
+    QTextCursor,
     QTextLayout,
     QTextOption,
     QValidator,
@@ -56,6 +58,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QSizePolicy,
@@ -176,6 +179,8 @@ class OperationProgress(QDialog):
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(8)
         self.label = QLabel(text)
+        self._log_message = getattr(parent, "_append_log", lambda *_args, **_kwargs: None)
+        self._log_message(text)
         self.bar = QProgressBar()
         self._steps = steps
         self._stage = 0
@@ -188,6 +193,8 @@ class OperationProgress(QDialog):
         QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
 
     def update_stage(self, text: str, completed: int, *, pump: bool = True) -> None:
+        if text != self.label.text():
+            self._log_message(text)
         self.label.setText(text)
         self.bar.setValue(completed)
         if pump:
@@ -1034,6 +1041,7 @@ class StandardWindow(MainWindow):
         self.stay_on_top_action.setChecked(self._settings.value("window/stay_on_top", False, type=bool))
         self.setWindowTitle(f"模块加工图生成器 · RefracDraft Standard v{app_version()}")
         self.statusBar().showMessage("拖动选区右下角可批量填充。")
+        self._append_log(f"RefracDraft Standard v{app_version()} 已启动")
 
     def _build_ui(self) -> None:
         self.setObjectName("standardWindow")
@@ -1203,7 +1211,17 @@ class StandardWindow(MainWindow):
         title_button = QPushButton("标题栏属性…")
         title_button.clicked.connect(self._edit_title_block)
         output_layout.addWidget(title_button)
-        output_layout.addStretch(1)
+        self.task_log = QPlainTextEdit()
+        self.task_log.setObjectName("taskLog")
+        self.task_log.setAccessibleName("任务日志")
+        self.task_log.setReadOnly(True)
+        self.task_log.setUndoRedoEnabled(False)
+        self.task_log.setMaximumBlockCount(1000)
+        self.task_log.setMinimumHeight(0)
+        self.task_log.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        self.task_log.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.task_log.customContextMenuRequested.connect(self._log_context_menu)
+        output_layout.addWidget(self.task_log, 1)
 
         export_row = QHBoxLayout()
         export_row.setSpacing(6)
@@ -1338,12 +1356,60 @@ class StandardWindow(MainWindow):
     def _add_empty_rows(self) -> None:
         self._add_module()
 
+    def _append_log(self, message: str, *, error: bool = False) -> None:
+        if not hasattr(self, "task_log"):
+            return
+        log = self.task_log
+        bar = log.verticalScrollBar()
+        following = bar.value() >= bar.maximum() - 2
+        previous_scroll = bar.value()
+        cursor = QTextCursor(log.document())
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        if not log.document().isEmpty():
+            cursor.insertBlock()
+        cursor.insertText(f"[{datetime.now():%H:%M:%S}] " + ("[错误] " if error else "") + str(message).strip())
+        if following:
+            bar.setValue(bar.maximum())
+        else:
+            bar.setValue(previous_scroll)
+
+    def _log_context_menu(self, position) -> None:
+        menu = self.task_log.createStandardContextMenu()
+        menu.addSeparator()
+        menu.addAction("清空日志", self.task_log.clear)
+        menu.exec(self.task_log.mapToGlobal(position))
+        menu.deleteLater()
+
+    def _uses_native_topmost(self) -> bool:
+        return sys.platform == "win32" and QApplication.platformName() == "windows"
+
     def _set_stay_on_top(self, enabled: bool) -> None:
-        visible = self.isVisible()
-        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
-        if visible:
-            self.show()
+        if self._uses_native_topmost():
+            if self.isVisible():
+                try:
+                    from refracdraft.ui.win_topmost import set_topmost
+                    set_topmost(int(self.winId()), enabled)
+                except OSError as exc:
+                    with QSignalBlocker(self.stay_on_top_action):
+                        self.stay_on_top_action.setChecked(not enabled)
+                    self._append_log(f"切换置顶失败：{exc}", error=True)
+                    self.statusBar().showMessage(f"切换置顶失败：{exc}")
+                    return
+        else:
+            visible = self.isVisible()
+            self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, enabled)
+            if visible:
+                self.show()
         self._settings.setValue("window/stay_on_top", enabled)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._uses_native_topmost():
+            QTimer.singleShot(0, self._restore_native_topmost)
+
+    def _restore_native_topmost(self) -> None:
+        if self.isVisible() and self._uses_native_topmost():
+            self._set_stay_on_top(self.stay_on_top_action.isChecked())
 
     def _update_full_window_button(self) -> None:
         if not hasattr(self, "full_window_button"):
@@ -2156,6 +2222,7 @@ class StandardWindow(MainWindow):
     def save_json(self):
         if super().save_json():
             self._saved_snapshot = self._project_snapshot()
+            self._append_log("项目 JSON 已保存")
             return True
         return False
 
@@ -2164,6 +2231,7 @@ class StandardWindow(MainWindow):
         super().open_json()
         if self.project is not previous:
             self._saved_snapshot = self._project_snapshot()
+            self._append_log(f"已打开项目 · {self.parameter_table.rowCount()} 个模块")
 
     def import_excel(self):
         previous = self.project
@@ -2171,6 +2239,7 @@ class StandardWindow(MainWindow):
         if self.project is not previous:
             self._apply_remembered_title_fields()
             self._saved_snapshot = None
+            self._append_log(f"已导入 Excel · {self.parameter_table.rowCount()} 个模块")
 
     def new_project(self) -> None:
         if self._project_snapshot() != self._saved_snapshot:
@@ -2197,6 +2266,7 @@ class StandardWindow(MainWindow):
         self._add_module()
         self._reset_history()
         self._saved_snapshot = self._project_snapshot()
+        self._append_log("已新建项目")
 
     def _build_project_row(self, row: int) -> tuple[ModuleParameters, BoardParameters, AnchorParameters]:
         base = self._row_bases[row]
@@ -2310,8 +2380,12 @@ class StandardWindow(MainWindow):
             if pdf_bytes is not None:
                 summary += f" · 复用 {reused_pages}/{len(self.drawing_document.pages)} 页 PDF"
             self.statusBar().showMessage(summary + ("；" + "；".join(warnings) if warnings else ""))
+            if warnings:
+                self._append_log("；".join(warnings), error=True)
+            self._append_log(summary)
         except Exception as exc:
             progress.hide()
+            self._append_log(f"生成失败：{exc}", error=True)
             QMessageBox.critical(self, "生成失败", str(exc))
         finally:
             progress.hide()
@@ -2366,6 +2440,7 @@ class StandardWindow(MainWindow):
         super()._show_selected_page(self.page_spin.value())
         self._set_preview_panels(self.page_spin.value())
         self.statusBar().showMessage(f"暂用绘图预览：{error}")
+        self._append_log(f"暂用绘图预览：{error}", error=True)
 
     def _collect_preview_pages(self) -> None:
         current = self.page_spin.value()
@@ -2496,8 +2571,10 @@ class StandardWindow(MainWindow):
                 _run_background(progress, lambda _report, _report_pages: export_dxf(drawing, staged, reference))
             progress.finish("DXF 和 JSON 已导出")
             self.statusBar().showMessage(f"DXF 和 JSON 已导出：{path}")
+            self._append_log(f"DXF 和 JSON 已导出：{path}")
         except Exception as exc:
             progress.hide()
+            self._append_log(f"DXF 导出失败：{exc}", error=True)
             QMessageBox.critical(self, "DXF 导出失败", str(exc))
             return
         finally:
@@ -2531,8 +2608,10 @@ class StandardWindow(MainWindow):
                 self._show_selected_page(self.page_spin.value())
             progress.finish("PDF 和 JSON 已导出")
             self.statusBar().showMessage(f"PDF 和 JSON 已导出：{path}")
+            self._append_log(f"PDF 和 JSON 已导出：{path}")
         except Exception as exc:
             progress.hide()
+            self._append_log(f"PDF 导出失败：{exc}", error=True)
             QMessageBox.critical(self, "PDF 导出失败", str(exc))
             return
         finally:
@@ -2576,8 +2655,10 @@ class StandardWindow(MainWindow):
             self._saved_snapshot = self._project_snapshot()
             progress.finish("完整项目已导出")
             self.statusBar().showMessage(f"完整项目已导出到：{path.parent}")
+            self._append_log(f"完整项目已导出到：{path.parent}")
         except Exception as exc:
             progress.hide()
+            self._append_log(f"完整项目导出失败：{exc}", error=True)
             QMessageBox.critical(self, "完整项目导出失败", str(exc))
             return
         finally:

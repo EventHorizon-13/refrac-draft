@@ -156,6 +156,11 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QListWidget#parameterPresetList::item:hover {{ background: {hover}; }}
         QListWidget#parameterPresetList::item:selected {{ background: {selection}; color: {text}; }}
 
+        QPlainTextEdit#taskLog {{
+            background: {workspace}; color: {text}; border: 1px solid {stroke};
+            border-radius: 4px; padding: 4px; selection-background-color: {selection};
+            selection-color: {text};
+        }}
         QFrame#previewHeader {{ background: {surface}; border: 1px solid {stroke}; border-radius: 4px; }}
         QGraphicsView#drawingPreview {{ background: {workspace}; border: 0; }}
         QScrollBar {{ background: {header}; border: 0; margin: 0; }}

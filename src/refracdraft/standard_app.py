@@ -335,10 +335,34 @@ def main() -> None:
             window.resize(1500, 900)
             window.show()
             app.processEvents()
-            for enabled in (True, False):
-                window.stay_on_top_action.setChecked(enabled)
-                if bool(window.windowFlags() & Qt.WindowType.WindowStaysOnTopHint) != enabled or not window.isVisible():
-                    raise ValueError("置顶按钮未在保持窗口可见的同时切换置顶")
+            if window._uses_native_topmost():
+                import ctypes
+                from ctypes import wintypes
+                user32 = ctypes.WinDLL("user32", use_last_error=True)
+                style = user32.GetWindowLongW
+                style.argtypes = (wintypes.HWND, ctypes.c_int)
+                style.restype = ctypes.c_long
+                hwnd = int(window.winId())
+                geometry = window.geometry()
+                for enabled in (True, False):
+                    window.stay_on_top_action.setChecked(enabled)
+                    if (bool(style(hwnd, -20) & 8) != enabled or not window.isVisible()
+                        or int(window.winId()) != hwnd or window.geometry() != geometry):
+                        raise ValueError("Windows 置顶切换改变窗口句柄、可见状态或位置")
+            else:
+                from unittest.mock import patch
+                with patch.object(window, "_uses_native_topmost", return_value=True), patch(
+                    "refracdraft.ui.win_topmost.set_topmost"
+                ) as native, patch.object(window, "setWindowFlag") as qt_flag:
+                    for enabled in (True, False):
+                        window.stay_on_top_action.setChecked(enabled)
+                        native.assert_called_with(int(window.winId()), enabled)
+                    qt_flag.assert_not_called()
+            if not window.task_log.isReadOnly() or "图纸已生成" not in window.task_log.toPlainText():
+                raise ValueError("运行日志未记录预览生成结果")
+            window._append_log("测试错误", error=True)
+            if "[错误] 测试错误" not in window.task_log.toPlainText():
+                raise ValueError("运行日志未记录错误")
             window.activateWindow()
             app.processEvents()
             if any(action.text() in ("预览", "生成预览") for action in window.main_toolbar.actions()):
@@ -403,6 +427,9 @@ def main() -> None:
             ):
                 if not control.isVisible() or not control.parentWidget().rect().contains(control.geometry()):
                     raise ValueError(f"紧凑窗口中的命令被裁切：{control.accessibleName() or control.text()}")
+            if (not window.task_log.isVisible() or window.task_log.height() <= 0
+                or window.task_log.geometry().bottom() >= window.output_dxf_button.geometry().top()):
+                raise ValueError("任务日志未正确放置在导出按钮上方")
             if window.output_dxf_button.y() != window.output_pdf_button.y():
                 raise ValueError("DXF 和 PDF 导出按钮未并排")
             preview_top = window.preview.mapTo(window.preview_canvas, QPoint())
