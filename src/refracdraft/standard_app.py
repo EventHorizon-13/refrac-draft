@@ -416,10 +416,11 @@ def main() -> None:
                         raise ValueError(f"{key} 选中背景不是统一的平面色")
                     if image.pixelColor(0, 0) != table.palette().accent().color():
                         raise ValueError(f"{key} 选中边框不是统一的直角强调色")
-            window.resize(800, 580)
+            # Paper layout has a taller workspace and a dedicated preview toolbar.
+            window.resize(800, 680)
             app.processEvents()
-            if window.size().width() > 800 or window.size().height() > 580:
-                raise ValueError(f"紧凑窗口未能缩小至 800 × 580：{window.size()}")
+            if window.size().width() > 800 or window.size().height() > 680:
+                raise ValueError(f"紧凑窗口未能缩小至 800 × 680：{window.size()}")
             for control in (
                 window.browse_directory_button, window.open_directory_button,
                 window.output_dxf_button, window.output_pdf_button, window.output_project_button,
@@ -437,11 +438,11 @@ def main() -> None:
                 raise ValueError("DXF 和 PDF 导出按钮未并排")
             preview_top = window.preview.mapTo(window.preview_canvas, QPoint())
             command_top = window.preview_button.mapTo(window.preview_canvas, QPoint())
-            if (command_top.y() < preview_top.y() or command_top.y() - preview_top.y() > 16
+            if (command_top.y() + window.preview_button.height() > preview_top.y()
                 or command_top.x() < preview_top.x()):
-                raise ValueError("预览命令未悬浮在预览区顶部")
-            if window.preview.height() < window.preview_canvas.height() - 4:
-                raise ValueError("悬浮命令仍占用独立的预览标题行")
+                raise ValueError("独立预览工具栏遮挡图纸视口")
+            if window.preview.height() <= 0 or window.preview.width() <= 0:
+                raise ValueError("图纸视口没有可用空间")
             system_palette = app.palette()
             if window.styleSheet():
                 try:
