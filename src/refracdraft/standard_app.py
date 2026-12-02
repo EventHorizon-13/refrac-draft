@@ -427,9 +427,12 @@ def main() -> None:
             ):
                 if not control.isVisible() or not control.parentWidget().rect().contains(control.geometry()):
                     raise ValueError(f"紧凑窗口中的命令被裁切：{control.accessibleName() or control.text()}")
-            if (not window.task_log.isVisible() or window.task_log.height() <= 0
-                or window.task_log.geometry().bottom() >= window.output_dxf_button.geometry().top()):
-                raise ValueError("任务日志未正确放置在导出按钮上方")
+            log = window.task_log
+            log_top = log.mapTo(window.output_panel, QPoint()).y()
+            export_top = window.output_dxf_button.mapTo(window.output_panel, QPoint()).y()
+            if (not log.isVisible() or log.height() < 48 or log_top + log.height() > export_top):
+                raise ValueError(f"任务日志布局异常：visible={log.isVisible()}, "
+                                 f"height={log.height()}, top={log_top}, export_top={export_top}")
             if window.output_dxf_button.y() != window.output_pdf_button.y():
                 raise ValueError("DXF 和 PDF 导出按钮未并排")
             preview_top = window.preview.mapTo(window.preview_canvas, QPoint())
