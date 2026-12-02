@@ -461,6 +461,27 @@ def main() -> None:
                 raise ValueError("独立预览工具栏遮挡图纸视口")
             if window.preview.height() <= 0 or window.preview.width() <= 0:
                 raise ValueError("图纸视口没有可用空间")
+            from refracdraft.ui.win_appearance import colorref, apply_titlebar
+            from unittest.mock import patch
+            if colorref("#F9F5EE") != 0xEEF5F9 or colorref("#13110F") != 0x0F1113:
+                raise ValueError("Windows 标题栏颜色转换错误")
+            for mode, dark, bg, fg in (
+                ("light", 0, 0xEEF5F9, 0x0F1113),
+                ("dark", 1, 0x0F1113, 0xE9EDEF),
+            ):
+                from refracdraft.ui.fluent import editor_theme
+                caption_palette, caption_style = editor_theme(app.palette(), mode=mode)
+                with patch("refracdraft.ui.win_appearance._set_attribute", return_value=True) as set_attr:
+                    apply_titlebar(123, caption_palette)
+                    set_attr.assert_any_call(123, 20, dark)
+                    set_attr.assert_any_call(123, 35, bg)
+                    set_attr.assert_any_call(123, 36, fg)
+                if "QComboBox::drop-down" not in caption_style or "QComboBox::down-arrow" not in caption_style:
+                    raise ValueError("下拉框未使用扁平箭头")
+                from refracdraft.resources import resource_path
+                for suffix in ("", "-disabled"):
+                    if not resource_path(f"assets/ui/chevron-{mode}{suffix}.svg").is_file():
+                        raise ValueError("下拉箭头资源未打包")
             system_palette = app.palette()
             original_appearance = (window._appearance_mode, window._appearance_theme)
             if window.styleSheet():

@@ -112,6 +112,7 @@ from refracdraft.ui.fluent import (
     APPEARANCE_MODES, PIGMENT_THEMES, THEME_NAMES, command_icon, editor_theme, windows_contrast_enabled,
 )
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
+from refracdraft.ui.win_appearance import NativeTitleBarSync
 
 
 @dataclass(frozen=True)
@@ -1041,6 +1042,9 @@ class StandardWindow(MainWindow):
         app = QApplication.instance()
         app.paletteChanged.connect(self._schedule_theme_refresh)
         app.styleHints().colorSchemeChanged.connect(self._schedule_theme_refresh)
+        self._native_title_bars = NativeTitleBarSync(self, self.stay_on_top_action)
+        if self._native_title_bars.enabled:
+            app.installEventFilter(self._native_title_bars)
         self._refresh_theme()
         self._preview_timer = QTimer(self)
         self._preview_timer.setInterval(35)
@@ -1383,6 +1387,7 @@ class StandardWindow(MainWindow):
             "#F17661" if palette.window().color().lightness() < 128 else "#9E2D21"
         )
         self._log_highlighter.rehighlight()
+        self._native_title_bars.refresh(palette, contrast=contrast)
         self.preview.setBackgroundBrush(palette.brush(
             QPalette.ColorRole.Window if contrast else QPalette.ColorRole.Dark
         ))

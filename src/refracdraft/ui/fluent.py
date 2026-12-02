@@ -7,6 +7,8 @@ import sys
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF
 
+from refracdraft.resources import resource_path
+
 
 DIMENSION_COLORS = {
     "a": ("#17669f", "#83c5ff"),
@@ -107,6 +109,8 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
     for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(muted))
 
+    combo_arrow = resource_path(f"assets/ui/chevron-{'dark' if dark else 'light'}.svg").as_posix()
+    combo_arrow_disabled = resource_path(f"assets/ui/chevron-{'dark' if dark else 'light'}-disabled.svg").as_posix()
     return palette, f"""
         QMainWindow#standardWindow, QDialog {{
             background: {window}; color: {text};
@@ -159,8 +163,16 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
             border: 1px solid {stroke};  border-radius: 6px;
         }}
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {focus}; }}
+        QComboBox {{ padding-right: 26px; }}
+        QComboBox::drop-down {{
+            subcontrol-origin: padding; subcontrol-position: top right;
+            width: 25px; border: 0; background: transparent;
+        }}
+        QComboBox::down-arrow {{ image: url("{combo_arrow}"); width: 12px; height: 12px; }}
+        QComboBox::down-arrow:disabled {{ image: url("{combo_arrow_disabled}"); }}
         QComboBox QAbstractItemView {{ background: {surface}; color: {text};
-            selection-background-color: {selection}; selection-color: {text}; border: 1px solid {stroke}; }}
+            selection-background-color: {selection}; selection-color: {text}; border: 1px solid {stroke};
+            outline: 0; padding: 3px; }}
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {muted}; background: {header}; }}
         QLineEdit[cellEditor="true"], QLineEdit[cellEditor="true"]:focus {{
             min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {focus}; outline: none;
