@@ -104,6 +104,13 @@ def _smoke_test_welded_output(window) -> None:
             length_pt = 4700 / 20 * 72 / 25.4
             if not any(abs(path["rect"].width - length_pt) < 2 for path in pdf[1].get_drawings()):
                 raise ValueError("PDF 长模块的实际纸面比例不是 1:20")
+            for pdf_page in pdf:
+                widths = [path["width"] * 25.4 / 72 for path in pdf_page.get_drawings()
+                          if path.get("color") is not None and path.get("width") is not None]
+                if not widths or min(widths) < 0.125:
+                    raise ValueError(f"PDF 纸面线宽过细：{min(widths) if widths else '无矢量描边'}")
+                if not any(width >= 0.245 for width in widths):
+                    raise ValueError("PDF 缺少 0.25 mm 模块轮廓或图框线宽")
 
     window.drawing_document = drawing
     window.page_spin.setMaximum(2)

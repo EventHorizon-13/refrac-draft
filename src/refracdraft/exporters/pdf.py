@@ -247,7 +247,7 @@ def _pdf_cache_context(document, reference, font, font_directory, main_shx, bigf
     external_fonts = _fonts_in_directory(font_directory) if font_directory else ()
     files = (reference, font, main_shx.path if main_shx else None, bigfont_shx.path if bigfont_shx else None)
     renderer = exporter[:2] if main_shx and exporter else ()
-    return (document.project_name, document.filename_label, document.title_block_fields, len(document.pages), font_directory,
+    return ("plot-weights-v1", document.project_name, document.filename_label, document.title_block_fields, len(document.pages), font_directory,
             tuple(_render_input_stamp(path) for path in (*files, *external_fonts, *renderer)))
 
 
@@ -371,6 +371,80 @@ _PDF_NUMBER = rb"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
 _SHX_PAGE_TRANSFORM = re.compile(rb"\A\s*q\s+(" + rb"\s+".join([_PDF_NUMBER] * 6) + rb")\s+cm\b")
 
 
+# Paper-space pen weights in millimetres, independent of the model scale.
+_PLOT_MIN_MM = {
+    b"OUTLINE": 0.25, b"ANCHORS": 0.18, b"LAYER_MARKS": 0.18,
+    b"DIMENSIONS": 0.13, b"LEADERS": 0.13, b"CENTER": 0.13,
+    b"HIDDEN": 0.13, b"TEXT": 0.13, b"FRAME": 0.18,
+}
+_PLOT_TEXT_MM = 0.13
+_PLOT_DEFAULT_MM = 0.18
+_PLOT_OUTER_FRAME_MM = 0.25
+_SHX_LAYER_BEGIN = re.compile(rb"^\s*/OC\s+/lyr_([^\s]+)\s+BDC\s*$")
+_SHX_MARK_BEGIN = re.compile(rb"\b(?:BDC|BMC)\s*$")
+_SHX_STROKE_WIDTH = re.compile(rb"(?<!\S)(" + _PDF_NUMBER + rb")\s+w(?=\s|$)")
+
+
+def _shx_plot_weights(stream: bytes, denominator: float) -> bytes:
+    """Fix the controlled MLightCAD vector stream, not the deliverable DXF.
+
+    The renderer emits one uniform thin fallback pen for many distinct layers.
+    Its page CTM is model units -> PDF points; use the paper-space minimum
+    multiplied by the denominator before that CTM. Preserve wider explicit
+    pens, colors, geometry, text metadata, and fills.
+    """
+    if denominator <= 0:
+        raise ValueError("PDF 图纸比例必须大于零")
+    stack: list[bytes | None] = []
+    output = []
+    for line in stream.splitlines(keepends=True):
+        stripped = line.strip()
+        layer = _SHX_LAYER_BEGIN.fullmatch(stripped)
+        if layer:
+            stack.append(layer[1])
+        elif _SHX_MARK_BEGIN.search(stripped):
+            stack.append(b"@TEXT" if b"/ActualText" in stripped else None)
+        elif stripped == b"EMC":
+            if stack:
+                stack.pop()
+        elif _SHX_STROKE_WIDTH.search(stripped):
+            if b"@TEXT" in stack or b"TEXT" in stack:
+                minimum = _PLOT_TEXT_MM
+            else:
+                minimum = next((_PLOT_MIN_MM[key] for key in reversed(stack)
+                                if key in _PLOT_MIN_MM), _PLOT_DEFAULT_MM)
+                # Imported A4 frame outlines are nested on layer 9. The
+                # inter-module separator remains the ordinary FRAME weight.
+                if b"FRAME" in stack and b"9" in stack:
+                    minimum = _PLOT_OUTER_FRAME_MM
+            def replace_width(match):
+                old = float(match[1])
+                return f"{max(old, minimum * denominator):.9g} w".encode("ascii")
+            line = _SHX_STROKE_WIDTH.sub(replace_width, line)
+        output.append(line)
+    return b"".join(output)
+
+
+def _prepare_fallback_plot_weights(doc) -> None:
+    """Set layer pen floors on the in-memory PDF rendering copy only."""
+    for layer in doc.layers:
+        key = layer.dxf.name.upper().encode("utf-8")
+        floor = round(_PLOT_MIN_MM.get(key, _PLOT_DEFAULT_MM) * 100)
+        if layer.dxf.get("lineweight", -3) < floor:
+            layer.dxf.lineweight = floor
+    for block in doc.blocks:
+        for entity in block:
+            if not entity.dxf.is_supported("lineweight"):
+                continue
+            current = entity.dxf.get("lineweight", -1)
+            if current >= 0:
+                key = entity.dxf.get("layer", "0").upper().encode("utf-8")
+                floor = round(_PLOT_MIN_MM.get(key, _PLOT_TEXT_MM if entity.dxftype() in
+                                  ("TEXT", "MTEXT", "ATTRIB", "ATTDEF") else _PLOT_DEFAULT_MM) * 100)
+                if current < floor:
+                    entity.dxf.lineweight = floor
+
+
 def _fix_shx_page_scale(page: pymupdf.Page, denominator: int = MODEL_SCALE) -> None:
     """Keep the model-space A4 origin and scale even if MLightCAD fits the artwork."""
     for xref in page.get_contents():
@@ -385,7 +459,8 @@ def _fix_shx_page_scale(page: pymupdf.Page, denominator: int = MODEL_SCALE) -> N
         fixed = f"{scale:.12f} 0 0 {scale:.12f} 0 0".encode("ascii")
         # Change the vector stream before merging so off-page content can be recovered.
         start, end = transform.span(1)
-        page.parent.update_stream(xref, stream[:start] + fixed + stream[end:])
+        corrected = stream[:start] + fixed + stream[end:]
+        page.parent.update_stream(xref, _shx_plot_weights(corrected, denominator))
         return
     raise RuntimeError("无法确认 SHX PDF 的图纸比例")
 
@@ -564,6 +639,7 @@ def _render_page(
     # Export mode honors each layer's plot flag, so text/geometry on a
     # non-printing layer (for example the source DXF's 不打印 layer) stays out
     # of the PDF while remaining visible and editable in the DXF.
+    _prepare_fallback_plot_weights(doc)
     context = RenderContext(doc, export_mode=True)
     _configure_cjk_fonts(context, font_path)
     frontend = Frontend(
@@ -572,6 +648,8 @@ def _render_page(
         config=Configuration(
             background_policy=BackgroundPolicy.WHITE,
             color_policy=ColorPolicy.COLOR,
+            # ezdxf expresses the minimum in 1/300 inch, not millimetres.
+            min_lineweight=_PLOT_TEXT_MM * 300 / 25.4,
         ),
     )
     frontend.draw_layout(doc.modelspace(), finalize=True)
