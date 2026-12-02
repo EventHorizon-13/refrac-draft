@@ -255,8 +255,8 @@ def main() -> None:
             if window.parameter_table.verticalHeader().defaultAlignment() != Qt.AlignmentFlag.AlignCenter:
                 raise ValueError("行号没有居中")
             for button in (window.output_dxf_button, window.output_pdf_button, window.output_project_button):
-                if button.icon().isNull():
-                    raise ValueError("导出按钮缺少格式图标")
+                if not button.icon().isNull():
+                    raise ValueError("导出按钮应仅显示文字，不应显示图标")
             real_settings = window._settings
             real_print_filename = window._print_filename
             try:

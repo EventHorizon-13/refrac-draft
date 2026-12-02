@@ -120,6 +120,8 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QPushButton:pressed, QPushButton:checked {{ background: {pressed}; }}
         QPushButton:focus {{ border: 1px solid {focus}; }}
         QPushButton:disabled {{ color: {muted}; background: {header}; border: 1px solid {stroke}; }}
+        QPushButton[exportFormat="dxf"]:enabled {{ color: {"#A5BED2" if dark else "#536C83"}; }}
+        QPushButton[exportFormat="pdf"]:enabled {{ color: {"#E2A59A" if dark else "#9A5147"}; }}
         QPushButton[primary="true"], QPushButton:default {{
             background: {accent}; color: {on_accent}; border: 1px solid {accent};
         }}
@@ -219,23 +221,7 @@ COMMAND_STROKES = {
 }
 
 
-# Restrained export-format accents; keep the button surfaces neutral.
-EXPORT_ICON_COLORS = {
-    "dxf": ("#536C83", "#A5BED2"),
-    "pdf": ("#9A5147", "#E2A59A"),
-    "project": ("#70685D", "#C3B7A6"),
-}
-_FILE_OUTLINE = ((3.5, 1.75), (9, 1.75), (12.5, 5.25), (12.5, 14.25), (3.5, 14.25), (3.5, 1.75))
-_FILE_FOLD = ((9, 1.75), (9, 5.25), (12.5, 5.25))
-COMMAND_STROKES.update({
-    "dxf": (_FILE_OUTLINE, _FILE_FOLD, ((5.5, 11), (8, 7.5), (10.5, 11), (5.5, 11))),
-    "pdf": (_FILE_OUTLINE, _FILE_FOLD, ((5.5, 8), (10.5, 8)), ((5.5, 10.5), (10.5, 10.5))),
-    "project": (((2, 4), (6, 4), (7.5, 5.5), (14, 5.5), (14, 13), (2, 13), (2, 4)),
-                ((8, 5.5), (8, 9)), ((7, 9), (9, 9))),
-})
-
-
-def command_icon(palette: QPalette, name: str, *, contrast: bool = False) -> QIcon:
+def command_icon(palette: QPalette, name: str) -> QIcon:
     icon = QIcon()
     for mode, group in ((QIcon.Mode.Normal, QPalette.ColorGroup.Active),
                         (QIcon.Mode.Disabled, QPalette.ColorGroup.Disabled)):
@@ -245,11 +231,7 @@ def command_icon(palette: QPalette, name: str, *, contrast: bool = False) -> QIc
             pixmap.fill(Qt.GlobalColor.transparent)
             painter = QPainter(pixmap)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            color = palette.color(group, QPalette.ColorRole.ButtonText)
-            if name in EXPORT_ICON_COLORS and mode == QIcon.Mode.Normal and not contrast:
-                dark = palette.color(QPalette.ColorRole.Window).lightness() < 128
-                color = QColor(EXPORT_ICON_COLORS[name][dark])
-            pen = QPen(color, 1.3 if name in EXPORT_ICON_COLORS else 1.2)
+            pen = QPen(palette.color(group, QPalette.ColorRole.ButtonText), 1.2)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
             painter.setPen(pen)

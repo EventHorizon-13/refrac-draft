@@ -1225,7 +1225,9 @@ class StandardWindow(MainWindow):
         export_row = QHBoxLayout()
         export_row.setSpacing(6)
         self.output_dxf_button = QPushButton("导出 DXF")
+        self.output_dxf_button.setProperty("exportFormat", "dxf")
         self.output_pdf_button = QPushButton("导出 PDF")
+        self.output_pdf_button.setProperty("exportFormat", "pdf")
         self.output_dxf_button.clicked.connect(self.export_dxf_file)
         self.output_pdf_button.clicked.connect(self.export_pdf_file)
         export_row.addWidget(self.output_dxf_button, 1)
@@ -1355,13 +1357,6 @@ class StandardWindow(MainWindow):
         ))
         for icon, action in self._command_icons.items():
             action.setIcon(command_icon(palette, icon))
-        for name, button in (
-            ("dxf", self.output_dxf_button),
-            ("pdf", self.output_pdf_button),
-            ("project", self.output_project_button),
-        ):
-            button.setIcon(command_icon(palette, name, contrast=contrast))
-            button.setIconSize(QSize(16, 16))
         self._update_full_window_button()
 
     def _add_empty_rows(self) -> None:
