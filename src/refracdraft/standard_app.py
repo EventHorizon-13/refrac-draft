@@ -261,8 +261,10 @@ def main() -> None:
             if actions[-2:] != ["设置", "关于"]:
                 raise ValueError("设置按钮位置不正确")
             if window.caption_bar is not None:
-                from refracdraft.ui.caption_bar import CAPTION_BUTTON_WIDTH, resize_hit_test
+                from refracdraft.ui.caption_bar import CAPTION_BUTTON_WIDTH, CAPTION_HEIGHT, resize_hit_test
                 bar = window.caption_bar
+                if bar.height() != CAPTION_HEIGHT or CAPTION_HEIGHT != 32 or CAPTION_BUTTON_WIDTH != 44:
+                    raise ValueError("标题栏未采用参考图的 32×44 逻辑像素规格")
                 if list(bar.buttons) != ["pin", "minimize", "maximize", "close"]:
                     raise ValueError("标题栏控制按钮顺序错误")
                 if any(button.isWindow() or button.width() != CAPTION_BUTTON_WIDTH
@@ -533,7 +535,7 @@ def main() -> None:
                             if f"background: {expected_accent}" not in window.styleSheet():
                                 raise ValueError(f"主题强调背景未应用：{appearance_theme}/{appearance_mode}")
                             if window.caption_bar is not None:
-                                from refracdraft.ui.caption_bar import CAPTION_ICON_SIZE
+                                from refracdraft.ui.caption_bar import CAPTION_GLYPH_BOUNDS
                                 bar = window.caption_bar
                                 expected_bg = QColor("#13110F" if appearance_mode == "dark" else "#F9F5EE")
                                 expected_fg = QColor("#EFEDE9" if appearance_mode == "dark" else "#13110F")
@@ -559,12 +561,12 @@ def main() -> None:
                                     if not points:
                                         raise ValueError(f"{kind} 标题栏图标不可见")
                                     width = max(x for x,y in points) - min(x for x,y in points) + 1
-                                    if not CAPTION_ICON_SIZE - 2 <= width <= CAPTION_ICON_SIZE + 2:
+                                    target_width, target_height = CAPTION_GLYPH_BOUNDS[kind]
+                                    height = max(y for x,y in points) - min(y for x,y in points) + 1
+                                    if not target_width - 2 <= width <= target_width + 2:
                                         raise ValueError(f"{kind} 标题栏图标宽度异常：{width}")
-                                    if kind != "minimize":
-                                        height = max(y for x,y in points) - min(y for x,y in points) + 1
-                                        if not CAPTION_ICON_SIZE - 2 <= height <= CAPTION_ICON_SIZE + 2:
-                                            raise ValueError(f"{kind} 标题栏图标高度异常：{height}")
+                                    if not max(1, target_height - 2) <= height <= target_height + 2:
+                                        raise ValueError(f"{kind} 标题栏图标高度异常：{height}")
                     window._appearance_mode = "system"
                     window._appearance_theme = "paper"
                     window._refresh_theme()

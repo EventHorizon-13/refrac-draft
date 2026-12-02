@@ -11,16 +11,24 @@ from PySide6.QtGui import QColor, QPainter, QPalette, QPen, QPolygonF
 from PySide6.QtWidgets import QApplication, QAbstractButton, QHBoxLayout, QSizePolicy, QWidget
 
 
-CAPTION_HEIGHT = 34
-CAPTION_BUTTON_WIDTH = 46
-CAPTION_ICON_SIZE = 12
-CAPTION_ICON_STROKE = 1.2
+# Measured from the supplied WeChat reference (96-DPI logical coordinates).
+CAPTION_HEIGHT = 32
+CAPTION_BUTTON_WIDTH = 44
+CAPTION_ICON_SIZE = 10
+CAPTION_ICON_STROKE = 1.0
+CAPTION_GLYPH_BOUNDS = {
+    "pin": (9, 12),
+    "minimize": (10, 1),
+    "maximize": (10, 10),
+    "close": (10, 10),
+}
 
 
 @dataclass(frozen=True)
 class CaptionColors:
     background: QColor
     foreground: QColor
+    icon: QColor
     hover: QColor
     selected: QColor
     focus: QColor
@@ -36,10 +44,11 @@ class CaptionColors:
         selected = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight)
         focus = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Accent)
         if contrast:
-            return cls(bg, fg, selected, selected, focus, selected, selected,
+            return cls(bg, fg, fg, selected, selected, focus, selected, selected,
                        palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText))
         dark = bg.lightness() < 128
-        return cls(bg, fg, QColor("#2B2925" if dark else "#E5E1DD"), selected, focus,
+        return cls(bg, fg, QColor("#A8A49E" if dark else "#5B5853"),
+                   QColor("#2B2925" if dark else "#E5E1DD"), selected, focus,
                    QColor("#BA3B2C"), QColor("#9E2D21"), QColor("#F9F5EE"))
 
 
@@ -84,43 +93,50 @@ class CaptionButton(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         colors = self.parentWidget().colors
-        fg = colors.foreground
+        fg = colors.icon
         bg = colors.background
         if self.kind == "close" and (self.underMouse() or self.isDown()):
             bg = colors.close_pressed if self.isDown() else colors.close_hover
             fg = colors.close_foreground
         elif self.isDown() or self.isChecked():
             bg = colors.selected
+            fg = colors.foreground
         elif self.underMouse():
             bg = colors.hover
+            fg = colors.foreground
         p.fillRect(self.rect(), bg)
         if self.hasFocus() and self._keyboard_focus:
             p.setPen(QPen(colors.focus, 1))
             p.drawRect(self.rect().adjusted(3, 3, -4, -4))
-        p.translate(self.width() / 2, self.height() / 2)
-        p.scale(CAPTION_ICON_SIZE / 12, CAPTION_ICON_SIZE / 12)
+        # Align strokes to the pixel grid at 100%; Qt scales these logical
+        # coordinates for other DPIs. All four icons share one center.
+        p.translate(self.width() / 2 + 0.5, self.height() / 2 - 0.5)
         p.setPen(QPen(fg, CAPTION_ICON_STROKE, Qt.PenStyle.SolidLine,
-                      Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+                      Qt.PenCapStyle.FlatCap, Qt.PenJoinStyle.MiterJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
         if self.kind == "pin":
-            # Outline in both states: selection is communicated by the background.
-            p.drawPolygon(QPolygonF([QPointF(-3.5, -5.5), QPointF(3.5, -5.5),
-                                    QPointF(2, -2.5), QPointF(2, 0),
-                                    QPointF(5.5, 2), QPointF(-5.5, 2),
-                                    QPointF(-2, 0), QPointF(-2, -2.5)]))
-            p.drawLine(QPointF(0, 2), QPointF(0, 5.5))
+            # Reference pin: horizontal cap, narrow stem, flared lower lip,
+            # and a straight short needle. No fill or rotation.
+            p.drawLine(QPointF(-3, -5), QPointF(3, -5))
+            p.drawPolyline(QPolygonF([
+                QPointF(-2, -5), QPointF(-1.5, -2.5),
+                QPointF(-2.5, -0.5), QPointF(-4, 2),
+                QPointF(4, 2), QPointF(2.5, -0.5),
+                QPointF(1.5, -2.5), QPointF(2, -5),
+            ]))
+            p.drawLine(QPointF(0, 2), QPointF(0, 6))
         elif self.kind == "minimize":
-            p.drawLine(QPointF(-5.5, 0), QPointF(5.5, 0))
+            p.drawLine(QPointF(-5, 0), QPointF(5, 0))
         elif self.kind == "maximize":
             if self.window().isMaximized():
-                p.drawPolyline(QPolygonF([QPointF(-2, -5.5), QPointF(5.5, -5.5),
-                                          QPointF(5.5, 2), QPointF(2.5, 2)]))
-                p.drawRect(QRectF(-5.5, -2.5, 8, 8))
+                p.drawPolyline(QPolygonF([QPointF(-2, -4.5), QPointF(4.5, -4.5),
+                                          QPointF(4.5, 2), QPointF(2, 2)]))
+                p.drawRect(QRectF(-4.5, -2, 6.5, 6.5))
             else:
-                p.drawRect(QRectF(-5.5, -5.5, 11, 11))
+                p.drawRect(QRectF(-4.5, -4.5, 9, 9))
         elif self.kind == "close":
-            p.drawLine(QPointF(-5.5, -5.5), QPointF(5.5, 5.5))
-            p.drawLine(QPointF(-5.5, 5.5), QPointF(5.5, -5.5))
+            p.drawLine(QPointF(-4.5, -4.5), QPointF(4.5, 4.5))
+            p.drawLine(QPointF(-4.5, 4.5), QPointF(4.5, -4.5))
         p.end()
 
 
