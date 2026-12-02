@@ -257,9 +257,22 @@ def main() -> None:
             for button in (window.output_dxf_button, window.output_pdf_button, window.output_project_button):
                 if not button.icon().isNull():
                     raise ValueError("导出按钮应仅显示文字，不应显示图标")
-            actions = [action.text() for action in window.main_toolbar.actions()]
-            if actions[actions.index("置顶"):actions.index("置顶") + 3] != ["置顶", "设置", "关于"]:
+            actions = [action.text() for action in window.main_toolbar.actions() if action.isVisible()]
+            if actions[-2:] != ["设置", "关于"]:
                 raise ValueError("设置按钮位置不正确")
+            if window.caption_bar is not None:
+                from refracdraft.ui.caption_bar import CAPTION_BUTTON_WIDTH, resize_hit_test
+                bar = window.caption_bar
+                if list(bar.buttons) != ["pin", "minimize", "maximize", "close"]:
+                    raise ValueError("标题栏控制按钮顺序错误")
+                if any(button.isWindow() or button.width() != CAPTION_BUTTON_WIDTH
+                       or button.parentWidget() is not bar for button in bar.buttons.values()):
+                    raise ValueError("标题栏按钮不在同一个窗口或宽度不一致")
+                if window.stay_on_top_action.isVisible():
+                    raise ValueError("工具栏仍有重复置顶入口")
+                if [resize_hit_test(x, y, 800, 680, 5) for x, y in
+                    ((1, 1), (799, 1), (1, 679), (799, 679), (400, 300))] != [13, 14, 16, 17, 0]:
+                    raise ValueError("窗口边缘缩放命中测试错误")
             real_settings = window._settings
             real_print_filename = window._print_filename
             try:
@@ -376,6 +389,27 @@ def main() -> None:
                         window.stay_on_top_action.setChecked(enabled)
                         native.assert_called_with(int(window.winId()), enabled)
                     qt_flag.assert_not_called()
+            if window.caption_bar is not None:
+                bar = window.caption_bar
+                from unittest.mock import patch
+                with patch.object(window, "_uses_native_topmost", return_value=True), patch(
+                    "refracdraft.ui.win_topmost.set_topmost"
+                ):
+                    original_pin = window.stay_on_top_action.isChecked()
+                    bar.buttons["pin"].click()
+                    if window.stay_on_top_action.isChecked() == original_pin:
+                        raise ValueError("标题栏置顶按钮未切换")
+                    bar.buttons["pin"].click()
+                    if bar.buttons["pin"].isChecked() != original_pin:
+                        raise ValueError("置顶图标状态未同步")
+                bar.buttons["maximize"].click()
+                app.processEvents()
+                if not window.isMaximized():
+                    raise ValueError("标题栏最大化失败")
+                bar.buttons["maximize"].click()
+                app.processEvents()
+                if window.isMaximized():
+                    raise ValueError("标题栏还原失败")
             if not window.task_log.isReadOnly() or "图纸已生成" not in window.task_log.toPlainText():
                 raise ValueError("运行日志未记录预览生成结果")
             window._append_log("测试错误", error=True)

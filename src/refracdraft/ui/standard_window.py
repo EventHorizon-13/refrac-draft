@@ -113,6 +113,7 @@ from refracdraft.ui.fluent import (
 )
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 from refracdraft.ui.win_appearance import NativeTitleBarSync
+from refracdraft.ui.caption_bar import CaptionBar, native_resize_result
 
 
 @dataclass(frozen=True)
@@ -1034,6 +1035,13 @@ class StandardWindow(MainWindow):
         self._redo_stack: list[TableState] = []
         self._history_state: TableState | None = None
         super().__init__()
+        # Build a real client-area title bar before the window is first shown.
+        self.caption_bar = None
+        if sys.platform == "win32" or QApplication.platformName() == "offscreen":
+            self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+            self.caption_bar = CaptionBar(self, self.stay_on_top_action)
+            self.setMenuWidget(self.caption_bar)
+            self.stay_on_top_action.setVisible(False)
         self._apply_remembered_title_fields()
         self.resize(1280, 760)
         self._theme_timer = QTimer(self)
@@ -1042,7 +1050,7 @@ class StandardWindow(MainWindow):
         app = QApplication.instance()
         app.paletteChanged.connect(self._schedule_theme_refresh)
         app.styleHints().colorSchemeChanged.connect(self._schedule_theme_refresh)
-        self._native_title_bars = NativeTitleBarSync(self, self.stay_on_top_action)
+        self._native_title_bars = NativeTitleBarSync(self)
         if self._native_title_bars.enabled:
             app.installEventFilter(self._native_title_bars)
         self._refresh_theme()
@@ -1383,6 +1391,13 @@ class StandardWindow(MainWindow):
         self.parameter_table.setPalette(palette)
         self.preview.setPalette(palette)
         self.setStyleSheet(stylesheet)
+        if self.caption_bar is not None:
+            self.caption_bar.setPalette(palette)
+            self.caption_bar.sync_pin(self.stay_on_top_action.isChecked())
+            self.caption_bar.update()
+            self.caption_bar.title.update()
+            for button in self.caption_bar.buttons.values():
+                button.update()
         self._log_highlighter.error_color = palette.text().color() if contrast else QColor(
             "#F17661" if palette.window().color().lightness() < 128 else "#9E2D21"
         )
@@ -1434,6 +1449,8 @@ class StandardWindow(MainWindow):
                 except OSError as exc:
                     with QSignalBlocker(self.stay_on_top_action):
                         self.stay_on_top_action.setChecked(not enabled)
+                    if self.caption_bar is not None:
+                        self.caption_bar.sync_pin(not enabled)
                     self._append_log(f"切换置顶失败：{exc}", error=True)
                     self.statusBar().showMessage(f"切换置顶失败：{exc}")
                     return
@@ -1443,6 +1460,21 @@ class StandardWindow(MainWindow):
             if visible:
                 self.show()
         self._settings.setValue("window/stay_on_top", enabled)
+
+    def nativeEvent(self, event_type, message):
+        if getattr(self, "caption_bar", None) is not None:
+            try:
+                hit = native_resize_result(self, message)
+                if hit is not None:
+                    return True, hit
+            except (OSError, AttributeError, ValueError):
+                pass
+        return super().nativeEvent(event_type, message)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and getattr(self, "caption_bar", None):
+            self.caption_bar.sync_window_state()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
