@@ -34,6 +34,7 @@ from PySide6.QtGui import (
     QPixmap,
     QRegularExpressionValidator,
     QShortcut,
+    QSyntaxHighlighter,
     QTextCharFormat,
     QTextCursor,
     QTextLayout,
@@ -46,6 +47,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QFrame,
@@ -106,7 +108,9 @@ from refracdraft.standard_sheet import (
 )
 from refracdraft.ui.about import AboutDialog
 from refracdraft.ui.board_face_dialog import BoardFaceDialog
-from refracdraft.ui.fluent import command_icon, editor_theme, windows_contrast_enabled
+from refracdraft.ui.fluent import (
+    APPEARANCE_MODES, PIGMENT_THEMES, THEME_NAMES, command_icon, editor_theme, windows_contrast_enabled,
+)
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 
 
@@ -273,6 +277,20 @@ def _full_window_icon(button: QPushButton, active: bool) -> QIcon:
     return QIcon(pixmap)
 
 
+class ErrorLogHighlighter(QSyntaxHighlighter):
+    """Color error records only; existing entries adapt when appearance changes."""
+
+    def __init__(self, document):
+        super().__init__(document)
+        self.error_color = QColor("#9E2D21")
+
+    def highlightBlock(self, text: str) -> None:
+        if re.match(r"^\[\d{2}:\d{2}:\d{2}\] \[错误\] ", text):
+            fmt = QTextCharFormat()
+            fmt.setForeground(self.error_color)
+            self.setFormat(0, len(text), fmt)
+
+
 class OptionalNumberValidator(QDoubleValidator):
     def validate(self, text, position):
         if not text:
@@ -380,11 +398,8 @@ class ParameterDelegate(QStyledItemDelegate):
     @staticmethod
     def _taper_color(option: QStyleOptionViewItem) -> QColor:
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        if option.widget is not None and option.widget.property("systemContrast"):
-            role = QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text
-            return option.palette.color(role)
-        dark = option.palette.base().color().lightness() < 128
-        return QColor("#ffb0b0" if dark else "#a4262c")
+        role = QPalette.ColorRole.HighlightedText if selected else QPalette.ColorRole.Text
+        return option.palette.color(role)
 
     def _paint_cell_text(self, painter, option, index) -> None:
         styled = QStyleOptionViewItem(option)
@@ -1006,6 +1021,12 @@ class StandardWindow(MainWindow):
         self._full_window_active = False
         self._full_window_layout_state: dict[str, object] | None = None
         self._settings = QSettings("EventHorizon", "RefracDraft Standard")
+        self._appearance_mode = self._settings.value("appearance/mode", "system", type=str)
+        self._appearance_theme = self._settings.value("appearance/theme", "paper", type=str)
+        if self._appearance_mode not in APPEARANCE_MODES:
+            self._appearance_mode = "system"
+        if self._appearance_theme not in PIGMENT_THEMES:
+            self._appearance_theme = "paper"
         self._history_ready = False
         self._history_restoring = False
         self._undo_stack: list[TableState] = []
@@ -1087,6 +1108,9 @@ class StandardWindow(MainWindow):
         self.stay_on_top_action.setToolTip("保持主窗口在其他窗口上方")
         self.stay_on_top_action.toggled.connect(self._set_stay_on_top)
         toolbar.addAction(self.stay_on_top_action)
+        self.settings_action = QAction("设置", self)
+        self.settings_action.triggered.connect(self._edit_appearance)
+        toolbar.addAction(self.settings_action)
         about = QAction("关于", self)
         about.triggered.connect(self._show_about)
         toolbar.addAction(about)
@@ -1216,6 +1240,7 @@ class StandardWindow(MainWindow):
         self.task_log.setReadOnly(True)
         self.task_log.setUndoRedoEnabled(False)
         self.task_log.setMaximumBlockCount(1000)
+        self._log_highlighter = ErrorLogHighlighter(self.task_log.document())
         self.task_log.setMinimumHeight(48)
         self.task_log.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.task_log.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1225,15 +1250,14 @@ class StandardWindow(MainWindow):
         export_row = QHBoxLayout()
         export_row.setSpacing(6)
         self.output_dxf_button = QPushButton("导出 DXF")
-        self.output_dxf_button.setProperty("exportFormat", "dxf")
         self.output_pdf_button = QPushButton("导出 PDF")
-        self.output_pdf_button.setProperty("exportFormat", "pdf")
         self.output_dxf_button.clicked.connect(self.export_dxf_file)
         self.output_pdf_button.clicked.connect(self.export_pdf_file)
         export_row.addWidget(self.output_dxf_button, 1)
         export_row.addWidget(self.output_pdf_button, 1)
         output_layout.addLayout(export_row)
         self.output_project_button = QPushButton("导出完整项目")
+        self.output_project_button.setProperty("secondaryAccent", True)
         self.output_project_button.clicked.connect(self.export_project_file)
         output_layout.addWidget(self.output_project_button)
 
@@ -1345,13 +1369,20 @@ class StandardWindow(MainWindow):
 
     def _refresh_theme(self) -> None:
         contrast = windows_contrast_enabled()
-        palette, stylesheet = editor_theme(QApplication.palette(), contrast=contrast)
+        palette, stylesheet = editor_theme(
+            QApplication.palette(), contrast=contrast,
+            mode=self._appearance_mode, theme=self._appearance_theme,
+        )
         self.parameter_table.setProperty("systemContrast", contrast)
         self.parameter_table.viewport().setProperty("systemContrast", contrast)
         self.setPalette(palette)
         self.parameter_table.setPalette(palette)
         self.preview.setPalette(palette)
         self.setStyleSheet(stylesheet)
+        self._log_highlighter.error_color = palette.text().color() if contrast else QColor(
+            "#F17661" if palette.window().color().lightness() < 128 else "#9E2D21"
+        )
+        self._log_highlighter.rehighlight()
         self.preview.setBackgroundBrush(palette.brush(
             QPalette.ColorRole.Window if contrast else QPalette.ColorRole.Dark
         ))
@@ -1551,6 +1582,79 @@ class StandardWindow(MainWindow):
             self.generate()
         else:
             self.statusBar().showMessage("标题栏属性将在生成预览时应用。")
+
+    def _edit_appearance(self) -> None:
+        previous = (self._appearance_mode, self._appearance_theme)
+        dialog = QDialog(self)
+        dialog.setWindowTitle("设置")
+        dialog.setMinimumWidth(420)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+        heading = QLabel("外观")
+        heading.setProperty("role", "heading")
+        layout.addWidget(heading)
+        grid = QGridLayout()
+        mode = QComboBox()
+        mode.setObjectName("appearanceMode")
+        for key, title in APPEARANCE_MODES.items():
+            mode.addItem(title, key)
+        mode.setCurrentIndex(mode.findData(previous[0]))
+        mode_label = QLabel("深浅模式")
+        mode_label.setBuddy(mode)
+        grid.addWidget(mode_label, 0, 0)
+        grid.addWidget(mode, 0, 1)
+        theme = QComboBox()
+        theme.setObjectName("appearanceTheme")
+        for key, title in THEME_NAMES.items():
+            theme.addItem(title, key)
+        theme.setCurrentIndex(theme.findData(previous[1]))
+        theme_label = QLabel("强调主题")
+        theme_label.setBuddy(theme)
+        grid.addWidget(theme_label, 1, 0)
+        grid.addWidget(theme, 1, 1)
+        grid.setColumnStretch(1, 1)
+        layout.addLayout(grid)
+        hint = QLabel("Paper / Soot 为统一深浅底板，主题色用于按钮背景与选中状态。")
+        hint.setWordWrap(True)
+        hint.setProperty("role", "secondary")
+        layout.addWidget(hint)
+        sample = QFrame()
+        sample.setProperty("panel", True)
+        sample_layout = QHBoxLayout(sample)
+        sample_layout.addWidget(QLabel("主题预览"), 1)
+        primary = QPushButton("主要操作")
+        primary.setProperty("primary", True)
+        primary.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        sample_layout.addWidget(primary)
+        layout.addWidget(sample)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确定")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+
+        def preview_appearance(*_args):
+            self._appearance_mode = mode.currentData()
+            self._appearance_theme = theme.currentData()
+            self._refresh_theme()
+            dialog.setPalette(self.palette())
+            # Explicitly refresh the top-level dialog in addition to its parent.
+            dialog.setStyleSheet(self.styleSheet())
+
+        mode.currentIndexChanged.connect(preview_appearance)
+        theme.currentIndexChanged.connect(preview_appearance)
+        dialog.setPalette(self.palette())
+        dialog.setStyleSheet(self.styleSheet())
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._settings.setValue("appearance/mode", self._appearance_mode)
+            self._settings.setValue("appearance/theme", self._appearance_theme)
+            self._settings.sync()
+        else:
+            self._appearance_mode, self._appearance_theme = previous
+            self._refresh_theme()
+        dialog.deleteLater()
 
     def _show_about(self) -> None:
         dialog = AboutDialog(self)

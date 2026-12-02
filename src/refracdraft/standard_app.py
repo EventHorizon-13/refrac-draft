@@ -257,6 +257,9 @@ def main() -> None:
             for button in (window.output_dxf_button, window.output_pdf_button, window.output_project_button):
                 if not button.icon().isNull():
                     raise ValueError("导出按钮应仅显示文字，不应显示图标")
+            actions = [action.text() for action in window.main_toolbar.actions()]
+            if actions[actions.index("置顶"):actions.index("置顶") + 3] != ["置顶", "设置", "关于"]:
+                raise ValueError("设置按钮位置不正确")
             real_settings = window._settings
             real_print_filename = window._print_filename
             try:
@@ -459,8 +462,24 @@ def main() -> None:
             if window.preview.height() <= 0 or window.preview.width() <= 0:
                 raise ValueError("图纸视口没有可用空间")
             system_palette = app.palette()
+            original_appearance = (window._appearance_mode, window._appearance_theme)
             if window.styleSheet():
                 try:
+                    from refracdraft.ui.fluent import PIGMENT_THEMES
+                    for appearance_mode in ("light", "dark"):
+                        for appearance_theme, tokens in PIGMENT_THEMES.items():
+                            window._appearance_mode = appearance_mode
+                            window._appearance_theme = appearance_theme
+                            window._refresh_theme()
+                            expected_base = "#1E1C19" if appearance_mode == "dark" else "#EFEDE9"
+                            if table.palette().base().color() != QColor(expected_base):
+                                raise ValueError(f"主题底板不一致：{appearance_theme}/{appearance_mode}")
+                            expected_accent = tokens[4 if appearance_mode == "dark" else 0]
+                            if f"background: {expected_accent}" not in window.styleSheet():
+                                raise ValueError(f"主题强调背景未应用：{appearance_theme}/{appearance_mode}")
+                    window._appearance_mode = "system"
+                    window._appearance_theme = "paper"
+                    window._refresh_theme()
                     dark_palette = QPalette(system_palette)
                     dark_palette.setColor(QPalette.ColorRole.Window, QColor("#202020"))
                     app.setPalette(dark_palette)
@@ -471,6 +490,8 @@ def main() -> None:
                         raise ValueError("深色主题未应用于预览底板")
                 finally:
                     app.setPalette(system_palette)
+                    window._appearance_mode, window._appearance_theme = original_appearance
+                    window._refresh_theme()
                     QTest.qWait(30)
             window.resize(900, 700)
             app.processEvents()

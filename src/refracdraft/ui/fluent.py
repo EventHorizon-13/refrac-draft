@@ -1,4 +1,4 @@
-"""Paper/Soot design tokens for the Standard editor."""
+"""Pigment themes: neutral Paper/Soot surfaces and selectable accent tokens."""
 
 from __future__ import annotations
 
@@ -35,29 +35,54 @@ def windows_contrast_enabled() -> bool:
     return bool(query(0x0042, contrast.size, byref(contrast), 0) and contrast.flags & 1)
 
 
-def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette, str]:
+# Each colored theme follows the supplied pigment 600/400 accent pair.
+# Order: light accent, hover, pressed, selection; dark accent, hover, pressed, selection.
+PIGMENT_THEMES = {
+    "paper": ("#13110F", "#2B2925", "#423F3B", "#D4D0CB", "#F9F5EE", "#E5E1DD", "#C1BDB7", "#423F3B"),
+    "ochre": ("#A65313", "#8D4305", "#6E3100", "#FDE3D2", "#DB8954", "#EDA77B", "#DB8954", "#502100"),
+    "gamboge": ("#886603", "#755501", "#5A4001", "#F3E8CD", "#C49932", "#D7B466", "#C49932", "#412C01"),
+    "malachite": ("#1A7F63", "#066B52", "#03523F", "#D8EFE4", "#60B394", "#87C9AE", "#60B394", "#023A2C"),
+    "prussian": ("#25769B", "#186384", "#0A4B67", "#D8ECF7", "#62AACE", "#87C2E0", "#62AACE", "#02354B"),
+    "lapis": ("#586B9F", "#485987", "#35436A", "#E2E8F9", "#8A9FD3", "#A7B8E4", "#8A9FD3", "#242F4D"),
+    "mauve": ("#875D81", "#714C6D", "#583954", "#F2E4EE", "#BB90B3", "#D0ACC9", "#BB90B3", "#3F273C"),
+    "madder": ("#B03F64", "#963154", "#752140", "#FEE0E5", "#E77795", "#F898AF", "#E77795", "#55132D"),
+    "cinnabar": ("#BA3B2C", "#9E2D21", "#7D1D15", "#FFE1DA", "#F17661", "#FE9A86", "#F17661", "#580F0B"),
+}
+THEME_NAMES = {
+    "paper": "Paper / Soot · 中性",
+    "ochre": "Ochre · 赭石",
+    "gamboge": "Gamboge · 藤黄",
+    "malachite": "Malachite · 孔雀石绿",
+    "prussian": "Prussian · 普鲁士蓝",
+    "lapis": "Lapis · 青金石",
+    "mauve": "Mauve · 淡紫",
+    "madder": "Madder · 茜草红",
+    "cinnabar": "Cinnabar · 朱砂",
+}
+APPEARANCE_MODES = {"system": "跟随系统", "light": "浅色", "dark": "深色"}
+
+
+def editor_theme(system: QPalette, *, contrast: bool = False,
+                 mode: str = "system", theme: str = "paper") -> tuple[QPalette, str]:
     if contrast:
         return system, ""
 
-    dark = system.color(QPalette.ColorRole.Window).lightness() < 128
-    # Paper reference: base #F9F5EE, surface 50, line 200, text-2 700.
-    # Soot is a derived dark counterpart; drafting colors stay independent.
+    dark = mode == "dark" or (mode not in ("light", "dark") and
+                             system.color(QPalette.ColorRole.Window).lightness() < 128)
     window, surface, workspace = (
-        ("#1E1C19", "#2B2925", "#171613") if dark else ("#F9F5EE", "#EFEDE9", "#E5E1DD")
+        ("#13110F", "#1E1C19", "#13110F") if dark else ("#F9F5EE", "#EFEDE9", "#E5E1DD")
     )
-    header, alternate = ("#302E29", "#272521") if dark else ("#E5E1DD", "#F4F1EB")
+    header, alternate = ("#2B2925", "#24211E") if dark else ("#E5E1DD", "#F4F1EB")
     text, secondary, muted = (
-        ("#F9F5EE", "#C1BDB7", "#A8A49E") if dark else ("#171613", "#5B5853", "#75726C")
+        ("#EFEDE9", "#A8A49E", "#8E8A84") if dark else ("#13110F", "#5B5853", "#75726C")
     )
     stroke, grid = ("#423F3B", "#423F3B") if dark else ("#D4D0CB", "#D4D0CB")
-    control, control_stroke = ("#2B2925", "#75726C") if dark else ("#EFEDE9", "#A8A49E")
-    hover, pressed = ("#423F3B", "#5B5853") if dark else ("#E5E1DD", "#D4D0CB")
-    accent, accent_hover, accent_pressed, on_accent = (
-        ("#F9F5EE", "#E5E1DD", "#C1BDB7", "#171613") if dark
-        else ("#171613", "#2B2925", "#423F3B", "#F9F5EE")
-    )
-    selection = "#423F3B" if dark else "#D4D0CB"
-    focus = "#C1BDB7" if dark else "#5B5853"
+    control, control_stroke = ("#1E1C19", "#75726C") if dark else ("#EFEDE9", "#A8A49E")
+    hover, pressed = ("#2B2925", "#423F3B") if dark else ("#E5E1DD", "#D4D0CB")
+    colors = PIGMENT_THEMES.get(theme, PIGMENT_THEMES["paper"])
+    accent, accent_hover, accent_pressed, selection = colors[4:] if dark else colors[:4]
+    on_accent = "#13110F" if dark else "#F9F5EE"
+    focus = ("#C1BDB7" if dark else "#5B5853") if theme == "paper" else accent
     palette = QPalette(system)
     for role, color in (
         (QPalette.ColorRole.Window, window),
@@ -75,16 +100,13 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         (QPalette.ColorRole.Highlight, selection),
         (QPalette.ColorRole.HighlightedText, text),
         (QPalette.ColorRole.Accent, focus),
-        (QPalette.ColorRole.Link, accent),
+        (QPalette.ColorRole.Link, text),
+        (QPalette.ColorRole.LinkVisited, secondary),
     ):
         palette.setColor(role, QColor(color))
     for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(muted))
 
-    dimension_headers = "\n".join(
-        f'QLabel[dimension="{letter}"] {{ color: {colors[dark]}; }}'
-        for letter, colors in DIMENSION_COLORS.items()
-    )
     return palette, f"""
         QMainWindow#standardWindow, QDialog {{
             background: {window}; color: {text};
@@ -108,7 +130,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QLabel {{ color: {text}; }}
         QLabel[role="heading"] {{ color: {text}; font-size: 14px; font-weight: 600; }}
         QLabel[role="secondary"] {{ color: {secondary}; }}
-        QLabel[role="error"] {{ color: {"#ffb0b0" if dark else "#a4262c"}; }}
+        QLabel[role="error"] {{ color: {text}; font-weight: 600; }}
         QStatusBar {{ background: {window}; color: {text}; border-top: 1px solid {stroke}; }}
         QStatusBar::item {{ border: 0; }}
 
@@ -120,8 +142,9 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QPushButton:pressed, QPushButton:checked {{ background: {pressed}; }}
         QPushButton:focus {{ border: 1px solid {focus}; }}
         QPushButton:disabled {{ color: {muted}; background: {header}; border: 1px solid {stroke}; }}
-        QPushButton[exportFormat="dxf"]:enabled {{ color: {"#A5BED2" if dark else "#536C83"}; }}
-        QPushButton[exportFormat="pdf"]:enabled {{ color: {"#E2A59A" if dark else "#9A5147"}; }}
+        QPushButton[secondaryAccent="true"]:enabled {{ background: {selection}; color: {text}; }}
+        QPushButton[secondaryAccent="true"]:hover {{ border-color: {focus}; }}
+        QPushButton[secondaryAccent="true"]:pressed {{ background: {pressed}; }}
         QPushButton[primary="true"], QPushButton:default {{
             background: {accent}; color: {on_accent}; border: 1px solid {accent};
         }}
@@ -136,6 +159,8 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
             border: 1px solid {stroke};  border-radius: 6px;
         }}
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {focus}; }}
+        QComboBox QAbstractItemView {{ background: {surface}; color: {text};
+            selection-background-color: {selection}; selection-color: {text}; border: 1px solid {stroke}; }}
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {muted}; background: {header}; }}
         QLineEdit[cellEditor="true"], QLineEdit[cellEditor="true"]:focus {{
             min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {focus}; outline: none;
@@ -189,7 +214,6 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
         QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
         QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         QWidget#cutOutline {{ background: {surface}; color: {text}; }}
-        {dimension_headers}
         QScrollArea#cutFields {{ background: {surface}; border: 1px solid {stroke}; border-radius: 6px; }}
         QWidget#cutFieldContents {{ background: {surface}; }}
         QTabBar::tab {{
@@ -197,13 +221,13 @@ def editor_theme(system: QPalette, *, contrast: bool = False) -> tuple[QPalette,
             border: 1px solid transparent; border-bottom: 2px solid transparent;
         }}
         QTabBar::tab:hover {{ background: {hover}; }}
-        QTabBar::tab:selected {{ color: {text}; border-bottom-color: {accent}; }}
+        QTabBar::tab:selected {{ color: {text}; background: {selection}; border-bottom-color: {focus}; }}
         QTabBar::tab:focus {{ border-color: {focus}; }}
         QProgressBar {{
             min-height: 15px; border: 1px solid {stroke}; border-radius: 6px;
             background: {alternate}; color: {text}; text-align: center;
         }}
-        QProgressBar::chunk {{ background: {selection}; border-radius: 3px; }}
+        QProgressBar::chunk {{ background: {selection}; border: 1px solid {focus}; border-radius: 3px; }}
     """
 
 

@@ -116,7 +116,7 @@ class OutlinePreview(QWidget):
             painter.drawLine(first - tick, first + tick)
             painter.drawLine(last - tick, last + tick)
         for letter, start, end, _, _, label_rect in dimensions:
-            painter.setPen(_dimension_color(letter, palette, contrast=contrast))
+            painter.setPen(palette.text().color())
             painter.fillRect(label_rect, palette.base())
             painter.drawText(label_rect, Qt.AlignmentFlag.AlignCenter, f"{letter}=0" if start == end else letter)
 
