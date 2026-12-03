@@ -1081,9 +1081,9 @@ class StandardWindow(MainWindow):
         if isinstance(split, QByteArray) and not split.isEmpty():
             self.output_splitter.restoreState(split)
         self.stay_on_top_action.setChecked(self._settings.value("window/stay_on_top", False, type=bool))
-        self.setWindowTitle(f"模块加工图生成器 · RefracDraft Standard v{app_version()}")
+        self.setWindowTitle(f"模块加工图生成器 · v{app_version()}")
         self.statusBar().showMessage("拖动选区右下角可批量填充。")
-        self._append_log(f"RefracDraft Standard v{app_version()} 已启动")
+        self._append_log(f"模块加工图生成器 v{app_version()} 已启动")
 
     def _build_ui(self) -> None:
         self.setObjectName("standardWindow")
@@ -1159,7 +1159,11 @@ class StandardWindow(MainWindow):
         header.addWidget(self.row_count_label)
         header.addStretch(1)
         add_button = QPushButton("添加模块")
+        add_button.setObjectName("addModuleButton")
+        add_button.setProperty("secondaryAccent", True)
         remove_button = QPushButton("删除模块")
+        remove_button.setObjectName("removeModuleButton")
+        remove_button.setProperty("semantic", "softDanger")
         add_button.clicked.connect(lambda _checked=False: self._add_module())
         remove_button.clicked.connect(lambda _checked=False: self._remove_selected_module())
         header.addWidget(add_button)
@@ -1277,7 +1281,7 @@ class StandardWindow(MainWindow):
         export_row.addWidget(self.output_pdf_button, 1)
         output_layout.addLayout(export_row)
         self.output_project_button = QPushButton("导出完整项目")
-        self.output_project_button.setProperty("secondaryAccent", True)
+        self.output_project_button.setProperty("primary", True)
         self.output_project_button.clicked.connect(self.export_project_file)
         output_layout.addWidget(self.output_project_button)
 
@@ -1317,7 +1321,7 @@ class StandardWindow(MainWindow):
         self.page_controls.hide()
 
         self.preview_button = QPushButton("生成预览")
-        self.preview_button.setProperty("primary", True)
+        self.preview_button.setProperty("secondaryAccent", True)
         self.preview_button.setToolTip("生成或更新图纸预览（F5）")
         self.preview_button.clicked.connect(self.generate)
         tools_layout.addWidget(self.preview_button)

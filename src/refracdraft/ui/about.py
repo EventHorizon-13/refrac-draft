@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMess
                                QProgressBar, QPushButton, QVBoxLayout)
 
 from refracdraft.release import PROJECT_URL, RELEASES_URL, app_version, build_time_display
+from refracdraft.ui.components import ComponentsDialog
 from refracdraft.updater import Cancelled, can_install, check_latest, download_and_stage, start_installer
 
 
@@ -48,7 +49,8 @@ class AboutDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(6)
-        title = QLabel("RefracDraft Standard")
+        title = QLabel("模块加工图生成器")
+        title.setObjectName("aboutTitle")
         font = title.font()
         font.setBold(True)
         font.setPointSize(font.pointSize() + 3)
@@ -62,10 +64,16 @@ class AboutDialog(QDialog):
         build_label.setObjectName("buildTimeLabel")
         build_label.setProperty("role", "secondary")
         layout.addWidget(build_label)
-        layout.addWidget(QLabel("陶瓷纤维模块加工图生成器"))
-        project = QLabel(f'<a href="{PROJECT_URL}">GitHub 项目主页</a>')
-        project.setOpenExternalLinks(True)
-        layout.addWidget(project)
+        links = QHBoxLayout()
+        self.components = QPushButton("组件与许可")
+        self.components.setObjectName("componentsButton")
+        self.components.clicked.connect(self._show_components)
+        links.addWidget(self.components)
+        project = QPushButton("项目主页")
+        project.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(PROJECT_URL)))
+        links.addWidget(project)
+        links.addStretch()
+        layout.addLayout(links)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -93,6 +101,11 @@ class AboutDialog(QDialog):
         self.close_button.clicked.connect(self.reject)
         actions.addWidget(self.close_button)
         layout.addLayout(actions)
+
+    def _show_components(self):
+        dialog = ComponentsDialog(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _start_worker(self, release=None):
         if self.worker is not None:

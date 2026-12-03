@@ -237,6 +237,12 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
     )
     danger = semantic_color("danger", dark)
     success = semantic_color("success", dark)
+    soft_danger = _mix(control, danger, 0.10 if dark else 0.08)
+    soft_danger_hover = _mix(control, danger, 0.16)
+    soft_danger_pressed = _mix(control, danger, 0.22)
+    soft_accent = selection
+    soft_accent_hover = _mix(selection, accent, 0.08)
+    soft_accent_pressed = _mix(selection, accent, 0.14)
     warning_bg = PIGMENT_RAMPS["gamboge"][900 if dark else 100]
     info_bg = PIGMENT_RAMPS["prussian"][900 if dark else 100]
     tag_bg = PIGMENT_RAMPS["mauve"][900 if dark else 100]
@@ -318,9 +324,12 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
         QPushButton:pressed, QPushButton:checked {{ background: {pressed}; }}
         QPushButton:focus {{ border: 1px solid {focus}; }}
         QPushButton:disabled {{ color: {muted}; background: {header}; border: 1px solid {stroke}; }}
-        QPushButton[secondaryAccent="true"]:enabled {{ background: {control if fluent else selection}; color: {text}; }}
-        QPushButton[secondaryAccent="true"]:hover {{ border-color: {focus}; }}
-        QPushButton[secondaryAccent="true"]:pressed {{ background: {pressed}; }}
+        QPushButton[secondaryAccent="true"]:enabled {{ background: {soft_accent}; color: {text}; }}
+        QPushButton[secondaryAccent="true"]:enabled:hover {{ background: {soft_accent_hover}; border-color: {focus}; }}
+        QPushButton[secondaryAccent="true"]:enabled:pressed {{ background: {soft_accent_pressed}; }}
+        QPushButton[semantic="softDanger"]:enabled {{ background: {soft_danger}; color: {text}; }}
+        QPushButton[semantic="softDanger"]:enabled:hover {{ background: {soft_danger_hover}; border-color: {danger}; }}
+        QPushButton[semantic="softDanger"]:enabled:pressed {{ background: {soft_danger_pressed}; }}
         QPushButton[primary="true"], QPushButton:default {{
             background: {accent}; color: {on_accent}; border: 1px solid {accent};
         }}

@@ -261,6 +261,15 @@ def main() -> None:
                 raise ValueError("页码输入框仍显示上下按钮")
             if window.parameter_table.verticalHeader().defaultAlignment() != Qt.AlignmentFlag.AlignCenter:
                 raise ValueError("行号没有居中")
+            from PySide6.QtWidgets import QPushButton
+            if not window.output_project_button.property("primary") or window.preview_button.property("primary"):
+                raise ValueError("预览和完整导出的按钮主次错误")
+            if not window.preview_button.property("secondaryAccent"):
+                raise ValueError("生成预览缺少次级背景")
+            add = window.findChild(QPushButton, "addModuleButton")
+            remove = window.findChild(QPushButton, "removeModuleButton")
+            if add is None or not add.property("secondaryAccent") or remove is None or remove.property("semantic") != "softDanger":
+                raise ValueError("模块增删按钮背景角色错误")
             for button in (window.output_dxf_button, window.output_pdf_button, window.output_project_button):
                 if not button.icon().isNull():
                     raise ValueError("导出按钮应仅显示文字，不应显示图标")
@@ -340,6 +349,22 @@ def main() -> None:
                             else:
                                 opener.assert_not_called()
             about = AboutDialog(window)
+            if not window.windowTitle().startswith("模块加工图生成器 · v") or "RefracDraft" in window.windowTitle():
+                raise ValueError("主窗口标题仍包含英文产品名")
+            title_label = about.findChild(QLabel, "aboutTitle")
+            if title_label is None or title_label.text() != "模块加工图生成器":
+                raise ValueError("关于窗口标题未中文化")
+            from refracdraft.ui.components import ComponentsDialog
+            if about.components.text() != "组件与许可":
+                raise ValueError("关于窗口缺少组件与许可入口")
+            components = ComponentsDialog(about)
+            if components.windowTitle() != "组件与许可" or components.components.count() < 3:
+                raise ValueError("组件与许可独立页面缺少组件")
+            if "MIT" not in components.details.toPlainText():
+                raise ValueError("组件与许可未显示本项目许可")
+            if getattr(sys, "frozen", False) and not resource_path("assets/components.json").is_file():
+                raise ValueError("组件实际构建元数据未打包")
+            components.deleteLater()
             from refracdraft.updater import can_install
             if getattr(sys, "frozen", False) and not can_install():
                 raise ValueError("Windows 便携包未启用程序内更新")
