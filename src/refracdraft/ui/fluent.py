@@ -37,6 +37,69 @@ def windows_contrast_enabled() -> bool:
     return bool(query(0x0042, contrast.size, byref(contrast), 0) and contrast.flags & 1)
 
 
+# Complete 50–950 ramps transcribed from the supplied Pigment reference.
+PIGMENT_STEPS = (50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950)
+PIGMENT_RAMPS = {
+    "ochre": ("#FFF2E9", "#FDE3D2", "#F7C7AA", "#EDA77B", "#DB8954", "#C16C32", "#A65313", "#8D4305", "#6E3100", "#502100", "#341301"),
+    "gamboge": ("#FAF4E6", "#F3E8CD", "#E7D09E", "#D7B466", "#C49932", "#A97E08", "#886603", "#755501", "#5A4001", "#412C01", "#2A1B01"),
+    "malachite": ("#ECF8F2", "#D8EFE4", "#B3DECB", "#87C9AE", "#60B394", "#3C997A", "#1A7F63", "#066B52", "#03523F", "#023A2C", "#00251B"),
+    "prussian": ("#ECF6FC", "#D8ECF7", "#B3D9ED", "#87C2E0", "#62AACE", "#418FB5", "#25769B", "#186384", "#0A4B67", "#02354B", "#012131"),
+    "lapis": ("#F1F4FD", "#E2E8F9", "#C6D2F1", "#A7B8E4", "#8A9FD3", "#6F84B9", "#586B9F", "#485987", "#35436A", "#242F4D", "#151D32"),
+    "mauve": ("#F9F2F7", "#F2E4EE", "#E3CADE", "#D0ACC9", "#BB90B3", "#A1759A", "#875D81", "#714C6D", "#583954", "#3F273C", "#281726"),
+    "madder": ("#FEF1F3", "#FEE0E5", "#FEBFCB", "#F898AF", "#E77795", "#CC597B", "#B03F64", "#963154", "#752140", "#55132D", "#380A1C"),
+    "cinnabar": ("#FEF1EE", "#FFE1DA", "#FEC2B5", "#FE9A86", "#F17661", "#D65743", "#BA3B2C", "#9E2D21", "#7D1D15", "#580F0B", "#3D0705"),
+}
+PIGMENT_RAMPS = {name: dict(zip(PIGMENT_STEPS, colors, strict=True))
+                 for name, colors in PIGMENT_RAMPS.items()}
+
+
+def _mix(base: str, pigment: str, amount: float) -> str:
+    """Tint a neutral surface without compromising engineering readability."""
+    a, b = QColor(base), QColor(pigment)
+    channels = [round(x + (y - x) * amount) for x, y in
+                zip(a.getRgb()[:3], b.getRgb()[:3], strict=True)]
+    return QColor(*channels).name()
+
+
+def pigment_surfaces(theme: str, dark: bool) -> dict[str, str]:
+    """Role-specific surfaces; Paper and Fluent keep their established palettes."""
+    ramp = PIGMENT_RAMPS[theme]
+    if dark:
+        return {
+            "window": _mix("#13110F", ramp[950], 0.50),
+            "surface": _mix("#1E1C19", ramp[950], 0.48),
+            "workspace": _mix("#13110F", ramp[900], 0.26),
+            "header": _mix("#2B2925", ramp[900], 0.42),
+            "alternate": _mix("#24211E", ramp[950], 0.45),
+            "stroke": _mix("#423F3B", ramp[800], 0.30),
+            "grid": _mix("#423F3B", ramp[800], 0.20),
+            "control": _mix("#1E1C19", ramp[900], 0.24),
+            "control_stroke": _mix("#75726C", ramp[500], 0.25),
+            "hover": _mix("#2B2925", ramp[800], 0.36),
+            "pressed": _mix("#423F3B", ramp[700], 0.36),
+        }
+    return {
+        "window": _mix("#F9F5EE", ramp[100], 0.42),
+        "surface": _mix("#EFEDE9", ramp[50], 0.60),
+        "workspace": _mix("#E5E1DD", ramp[100], 0.48),
+        "header": _mix("#E5E1DD", ramp[200], 0.42),
+        "alternate": _mix("#F4F1EB", ramp[50], 0.60),
+        "stroke": _mix("#D4D0CB", ramp[300], 0.30),
+        "grid": _mix("#D4D0CB", ramp[200], 0.32),
+        "control": _mix("#EFEDE9", ramp[50], 0.68),
+        "control_stroke": _mix("#A8A49E", ramp[500], 0.22),
+        "hover": _mix("#E5E1DD", ramp[100], 0.62),
+        "pressed": _mix("#D4D0CB", ramp[200], 0.55),
+    }
+
+
+def semantic_color(role: str, dark: bool) -> str:
+    pigment = {"danger": "cinnabar", "warning": "gamboge", "success": "malachite",
+               "info": "prussian", "focus": "lapis", "tag": "mauve", "badge": "madder",
+               "primary": "ochre"}[role]
+    return PIGMENT_RAMPS[pigment][400 if dark else 600]
+
+
 # Each colored theme follows the supplied pigment 600/400 accent pair.
 # Order: light accent, hover, pressed, selection; dark accent, hover, pressed, selection.
 PIGMENT_THEMES = {
@@ -105,6 +168,18 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
         accent, accent_hover, accent_pressed, selection = colors[4:] if dark else colors[:4]
         on_accent = "#13110F" if dark else "#F9F5EE"
         focus = ("#C1BDB7" if dark else "#5B5853") if theme == "paper" else accent
+        if theme in PIGMENT_RAMPS:
+            surfaces = pigment_surfaces(theme, dark)
+            window, surface, workspace = (surfaces[key] for key in ("window", "surface", "workspace"))
+            header, alternate = (surfaces[key] for key in ("header", "alternate"))
+            stroke, grid = (surfaces[key] for key in ("stroke", "grid"))
+            control, control_stroke = (surfaces[key] for key in ("control", "control_stroke"))
+            hover, pressed = (surfaces[key] for key in ("hover", "pressed"))
+    danger = semantic_color("danger", dark)
+    success = semantic_color("success", dark)
+    warning_bg = PIGMENT_RAMPS["gamboge"][900 if dark else 100]
+    info_bg = PIGMENT_RAMPS["prussian"][900 if dark else 100]
+    tag_bg = PIGMENT_RAMPS["mauve"][900 if dark else 100]
     # The original 0.6.0 density and control outlines are theme-specific.
     # Keep the modern dropdowns, preview layout, and neutral text policy.
     tool_padding = "3px 8px" if fluent else "6px 10px"
@@ -275,6 +350,13 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
             background: {alternate}; color: {text}; text-align: center;
         }}
         QProgressBar::chunk {{ background: {selection}; {progress_border} border-radius: 3px; }}
+        QProgressBar[semantic="success"]::chunk {{ background: {success}; border: 0; border-radius: 3px; }}
+        QFrame[semantic="warning"] {{ background: {warning_bg}; border: 1px solid {stroke}; border-radius: {radius}px; }}
+        QFrame[semantic="info"] {{ background: {info_bg}; border: 1px solid {stroke}; border-radius: {radius}px; }}
+        QLabel[semantic="tag"] {{ background: {tag_bg}; color: {text}; padding: 2px 5px; border-radius: {radius}px; }}
+        QPushButton[semantic="danger"]:enabled {{ background: {danger}; color: {"#13110F" if dark else "#F9F5EE"}; border: 1px solid {danger}; }}
+        QPushButton[semantic="danger"]:hover {{ background: {PIGMENT_RAMPS["cinnabar"][300 if dark else 700]}; }}
+        QPushButton[semantic="danger"]:pressed {{ background: {PIGMENT_RAMPS["cinnabar"][400 if dark else 800]}; }}
     """
 
 

@@ -49,7 +49,7 @@ class CaptionColors:
         dark = bg.lightness() < 128
         fluent = bg.name().lower() in ("#202020", "#f3f3f3")
         icon = QColor("#c4c4c4" if dark else "#505050") if fluent else QColor("#A8A49E" if dark else "#5B5853")
-        hover = QColor("#3d3d3d" if dark else "#eaeaea") if fluent else QColor("#2B2925" if dark else "#E5E1DD")
+        hover = QColor("#3d3d3d" if dark else "#eaeaea") if fluent else palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.AlternateBase)
         return cls(bg, fg, icon, hover, selected, focus,
                    QColor("#BA3B2C"), QColor("#9E2D21"), QColor("#F9F5EE"))
 

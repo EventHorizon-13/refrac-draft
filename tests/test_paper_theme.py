@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 from PySide6.QtGui import QColor, QPalette
-from refracdraft.ui.fluent import editor_theme, PIGMENT_THEMES
+from refracdraft.ui.fluent import editor_theme, PIGMENT_THEMES, PIGMENT_RAMPS, PIGMENT_STEPS, pigment_surfaces, semantic_color
 
 
 @pytest.mark.parametrize("system_color,window,surface,workspace", [
@@ -26,7 +26,8 @@ def test_pigment_theme(theme, mode):
     dark = mode == "dark"
     system.setColor(QPalette.ColorRole.Window, QColor("#ffffff" if dark else "#202020"))
     palette, style = editor_theme(system, mode=mode, theme=theme)
-    assert palette.color(QPalette.ColorRole.Window) == QColor("#13110F" if dark else "#F9F5EE")
+    expected_window = pigment_surfaces(theme, dark)["window"] if theme in PIGMENT_RAMPS else ("#13110F" if dark else "#F9F5EE")
+    assert palette.color(QPalette.ColorRole.Window) == QColor(expected_window)
     assert palette.color(QPalette.ColorRole.Text) == QColor("#EFEDE9" if dark else "#13110F")
     assert palette.color(QPalette.ColorRole.Highlight) == QColor(PIGMENT_THEMES[theme][7 if dark else 3])
     assert f"background: {PIGMENT_THEMES[theme][4 if dark else 0]}" in style
@@ -65,3 +66,36 @@ def test_original_fluent_theme(mode, window, surface, workspace, ink, accent, se
     # Independent modes: selecting Fluent must not alter Pigment tokens.
     paper, _ = editor_theme(system, mode=mode, theme="paper")
     assert paper.window().color() == QColor("#13110F" if mode == "dark" else "#F9F5EE")
+
+
+def _luminance(color):
+    rgb = QColor(color).getRgb()[:3]
+    channels = [v / 255 for v in rgb]
+    channels = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in channels]
+    return sum(v * factor for v, factor in zip(channels, (0.2126, 0.7152, 0.0722), strict=True))
+
+
+def _contrast(a, b):
+    lo, hi = sorted((_luminance(a), _luminance(b)))
+    return (hi + 0.05) / (lo + 0.05)
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_pigment_surfaces_are_distinct_and_readable(dark):
+    assert len(PIGMENT_RAMPS) == 8
+    for ramp in PIGMENT_RAMPS.values():
+        assert tuple(ramp) == PIGMENT_STEPS
+        assert all(QColor(color).isValid() for color in ramp.values())
+    surfaces = [pigment_surfaces(theme, dark) for theme in PIGMENT_RAMPS]
+    for role in ("window", "surface", "workspace", "header", "stroke", "control"):
+        assert len({tokens[role] for tokens in surfaces}) == 8
+    for theme, tokens in zip(PIGMENT_RAMPS, surfaces, strict=True):
+        palette, style = editor_theme(QPalette(), mode="dark" if dark else "light", theme=theme)
+        ink = palette.text().color().name()
+        for role in ("window", "surface", "workspace", "header", "alternate", "control"):
+            assert _contrast(ink, tokens[role]) >= 4.5
+        assert palette.base().color() == QColor(tokens["surface"])
+        assert palette.color(QPalette.ColorRole.Dark) == QColor(tokens["workspace"])
+        assert f'background: {tokens["header"]}' in style
+        assert f'background: {semantic_color("danger", dark)}' in style
+        assert f'background: {semantic_color("success", dark)}' in style

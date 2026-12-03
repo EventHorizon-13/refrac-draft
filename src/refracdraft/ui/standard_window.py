@@ -217,6 +217,9 @@ class OperationProgress(QDialog):
         self.update_stage(f"正在渲染 PDF {done}/{total} 页…", completed, pump=False)
 
     def finish(self, text: str) -> None:
+        self.bar.setProperty("semantic", "success")
+        self.bar.style().unpolish(self.bar)
+        self.bar.style().polish(self.bar)
         self.update_stage(text, self.bar.maximum())
 
 
@@ -1648,10 +1651,6 @@ class StandardWindow(MainWindow):
         grid.addWidget(theme, 1, 1)
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
-        hint = QLabel("Fluent 使用经典 Windows 11 风格；其余主题共用中性底板，强调色不同。")
-        hint.setWordWrap(True)
-        hint.setProperty("role", "secondary")
-        layout.addWidget(hint)
         sample = QFrame()
         sample.setProperty("panel", True)
         sample_layout = QHBoxLayout(sample)
@@ -1774,13 +1773,14 @@ class StandardWindow(MainWindow):
         directory = Path(directory_text).expanduser()
         target = directory / f"{self._filename_stem()}{suffix}"
         if target.exists():
-            answer = QMessageBox.question(
-                self,
-                "覆盖文件",
-                f"文件已存在，是否覆盖？\n{target}",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
+            dialog = QMessageBox(QMessageBox.Icon.Warning, "覆盖文件",
+                                 f"文件已存在，是否覆盖？\n{target}",
+                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+            dialog.button(QMessageBox.StandardButton.Yes).setProperty("semantic", "danger")
+            dialog.setDefaultButton(QMessageBox.StandardButton.No)
+            dialog.setEscapeButton(QMessageBox.StandardButton.No)
+            answer = dialog.exec()
+            dialog.deleteLater()
             if answer != QMessageBox.StandardButton.Yes:
                 return None
         return target
