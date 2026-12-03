@@ -18,6 +18,8 @@ CAPTION_ICON_SIZE = 10
 CAPTION_ICON_STROKE = 1.0
 PIN_TILE_INSET = 4
 PIN_TILE_RADIUS = 6
+PIN_TINT_LIGHT = 0.08
+PIN_TINT_DARK = 0.10
 CAPTION_GLYPH_BOUNDS = {
     "pin": (9, 12),
     "minimize": (10, 1),
@@ -36,6 +38,7 @@ class CaptionColors:
     focus: QColor
     pin_active: QColor
     pin_ink: QColor
+    pin_tile: QColor
     close_hover: QColor
     close_pressed: QColor
     close_foreground: QColor
@@ -50,17 +53,20 @@ class CaptionColors:
         if contrast:
             highlighted_ink = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText)
             return cls(bg, fg, fg, selected, selected, focus, selected, highlighted_ink,
-                       selected, selected, highlighted_ink)
+                       selected, selected, selected, highlighted_ink)
         dark = bg.lightness() < 128
         fluent = bg.name().lower() in ("#202020", "#f3f3f3")
         icon = QColor("#c4c4c4" if dark else "#505050") if fluent else QColor("#A8A49E" if dark else "#5B5853")
         hover = QColor("#3d3d3d" if dark else "#eaeaea") if fluent else palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.AlternateBase)
-        from refracdraft.ui.fluent import readable_color, contrast_ratio
-        pin_active = QColor(readable_color(QColor(accent).name() if accent is not None else focus.name(),
-                                           (bg.name(), hover.name()), 3.0, fg.name()))
-        pin_ink = max((QColor("#FFFFFF"), QColor("#000000")),
-                      key=lambda ink: contrast_ratio(ink, pin_active))
-        return cls(bg, fg, icon, hover, selected, focus, pin_active, pin_ink,
+        from refracdraft.ui.fluent import readable_color, _mix
+        requested = QColor(accent).name() if accent is not None else focus.name()
+        # Tint the titlebar background, not the glyph. The rounded tile is
+        # intentionally quiet; the theme-colored pin remains the visual cue.
+        pin_tile = QColor(_mix(bg.name(), requested, PIN_TINT_DARK if dark else PIN_TINT_LIGHT))
+        pin_active = QColor(readable_color(requested,
+                                           (bg.name(), pin_tile.name()), 4.5, fg.name()))
+        pin_ink = pin_active
+        return cls(bg, fg, icon, hover, selected, focus, pin_active, pin_ink, pin_tile,
                    QColor("#BA3B2C"), QColor("#9E2D21"), QColor("#F9F5EE"))
 
 
@@ -127,7 +133,7 @@ class CaptionButton(QAbstractButton):
                                                 -PIN_TILE_INSET, -PIN_TILE_INSET)
             if self.isChecked() or self.underMouse() or self.isDown():
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(colors.pin_active if self.isChecked() else colors.hover)
+                p.setBrush(colors.pin_tile if self.isChecked() else colors.hover)
                 p.drawRoundedRect(tile, PIN_TILE_RADIUS, PIN_TILE_RADIUS)
             if self.hasFocus() and self._keyboard_focus:
                 p.setBrush(Qt.BrushStyle.NoBrush)

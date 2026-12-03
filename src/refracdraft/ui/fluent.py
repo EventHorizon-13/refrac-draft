@@ -118,7 +118,9 @@ def theme_accent(theme, dark):
 def pin_accent(theme, dark):
     """Use Fluent blue for achromatic accents so pin state is distinguishable."""
     accent = theme_accent(theme, dark)
-    if QColor(accent).hsvSaturation() <= 24:
+    # Paper's warm near-black is technically chromatic in HSV.
+    # Explicitly treat Paper (and any future near-neutral accent) as neutral.
+    if theme == "paper" or theme not in THEME_ACCENTS or QColor(accent).hsvSaturation() <= 24:
         return theme_accent("fluent", dark)
     return accent
 

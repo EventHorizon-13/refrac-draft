@@ -611,7 +611,7 @@ def main() -> None:
                                         for x, y in ((1, h//2), (w-2, h//2), (w//2, 1), (w//2, h-2)):
                                             if rendered.pixelColor(x, y) != expected_bg:
                                                 raise ValueError("置顶色块未保留四边留白")
-                                        tile_color = bar.colors.pin_active if checked else expected_bg
+                                        tile_color = bar.colors.pin_tile if checked else expected_bg
                                         for x, y in ((7, h//2), (w-8, h//2), (w//2, 6), (w//2, h-7)):
                                             if rendered.pixelColor(x, y) != tile_color:
                                                 raise ValueError("置顶圆角色块未正确绘制")
@@ -619,13 +619,13 @@ def main() -> None:
                                             raise ValueError("置顶色块缺少圆角")
                                         images.append(rendered)
                                     from refracdraft.ui.fluent import pin_accent, contrast_ratio
-                                    if contrast_ratio(bar.colors.pin_active, expected_bg) < 3.0:
-                                        raise ValueError("置顶色块对比度不足")
-                                    if contrast_ratio(bar.colors.pin_ink, bar.colors.pin_active) < 4.5:
-                                        raise ValueError("置顶图标与色块对比度不足")
+                                    if not 1.03 <= contrast_ratio(bar.colors.pin_tile, expected_bg) <= 1.35:
+                                        raise ValueError(f"置顶衬底不够轻盈：{appearance_theme}/{appearance_mode}")
+                                    if contrast_ratio(bar.colors.pin_ink, bar.colors.pin_tile) < 4.5:
+                                        raise ValueError("置顶图标与衬底对比度不足")
                                     wanted = QColor(pin_accent(appearance_theme, dark))
-                                    if contrast_ratio(wanted, expected_bg) >= 3.0 and contrast_ratio(wanted, bar.colors.hover) >= 3.0 and bar.colors.pin_active != wanted:
-                                        raise ValueError("置顶颜色未匹配主题")
+                                    if contrast_ratio(wanted, expected_bg) >= 4.5 and contrast_ratio(wanted, bar.colors.pin_tile) >= 4.5 and bar.colors.pin_ink != wanted:
+                                        raise ValueError("置顶图标颜色未匹配主题")
                                     if images[0] == images[1]:
                                         raise ValueError("置顶图标未随状态变色")
                                 finally:

@@ -115,9 +115,11 @@ def test_readable_ui_and_pin(mode, theme):
                  QPalette.ColorRole.Dark, QPalette.ColorRole.Button,
                  QPalette.ColorRole.Highlight):
         assert contrast_ratio(palette.text().color(), palette.color(role)) >= 4.5
-    assert contrast_ratio(colors.pin_active, colors.background) >= 3
-    assert contrast_ratio(colors.pin_active, colors.hover) >= 3
-    assert contrast_ratio(colors.pin_ink, colors.pin_active) >= 4.5
+    assert contrast_ratio(colors.pin_ink, colors.background) >= 4.5
+    assert 1.03 <= contrast_ratio(colors.pin_tile, colors.background) <= 1.35
+    assert contrast_ratio(colors.pin_ink, colors.pin_tile) >= 4.5
+    assert colors.pin_ink == colors.pin_active
+    assert colors.pin_tile != colors.pin_ink
     match = re.search(r'QPushButton\[primary="true"\], QPushButton:default\s*\{\s*background: (#[0-9a-fA-F]+); color: (#[0-9a-fA-F]+)', style)
     assert match is not None
     assert contrast_ratio(*match.groups()) >= 4.5
