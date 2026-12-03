@@ -100,6 +100,14 @@ class CaptionButton(QAbstractButton):
         if self.kind == "close" and (self.underMouse() or self.isDown()):
             bg = colors.close_pressed if self.isDown() else colors.close_hover
             fg = colors.close_foreground
+        elif self.kind == "pin":
+            # Pin state belongs to the glyph, not a persistent colored tile.
+            if self.isDown() or self.underMouse():
+                bg = colors.hover
+            if self.isChecked():
+                fg = colors.focus
+            elif self.isDown() or self.underMouse():
+                fg = colors.foreground
         elif self.isDown() or self.isChecked():
             bg = colors.selected
             fg = colors.foreground

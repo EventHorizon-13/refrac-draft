@@ -562,12 +562,28 @@ def main() -> None:
                                 title_image = bar.title.grab().toImage()
                                 if title_image.pixelColor(0, 0) != expected_bg:
                                     raise ValueError("标题栏文字区域底色不一致")
+                                pin = bar.buttons["pin"]
+                                pin.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+                                pin.clearFocus()
+                                was_checked = pin.isChecked()
+                                try:
+                                    images = []
+                                    for checked in (False, True):
+                                        pin.setChecked(checked)
+                                        rendered = pin.grab().toImage().scaled(pin.width(), pin.height())
+                                        if rendered.pixelColor(1, 1) != expected_bg:
+                                            raise ValueError("置顶状态不应改变标题栏按钮背景")
+                                        images.append(rendered)
+                                    if bar.colors.focus != bar.colors.icon and images[0] == images[1]:
+                                        raise ValueError("置顶图标未随状态变色")
+                                finally:
+                                    pin.setChecked(was_checked)
                                 for kind, button in bar.buttons.items():
                                     # Inspect actual rendering even if the OS palette differs.
                                     button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
                                     button.clearFocus()
                                     image = button.grab().toImage().scaled(button.width(), button.height())
-                                    bg = bar.colors.selected if button.isChecked() else expected_bg
+                                    bg = bar.colors.selected if button.isChecked() and kind != "pin" else expected_bg
                                     if image.pixelColor(1, 1) != bg or image.pixelColor(image.width()-2, 1) != bg:
                                         raise ValueError(f"{kind} 标题栏按钮背景不一致")
                                     points = []
