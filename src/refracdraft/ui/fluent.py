@@ -53,8 +53,8 @@ PIGMENT_THEMES = {
 FLUENT_ACCENTS = ("#005fb8", "#0054a5", "#00478a", "#dcecff", "#60cdff", "#7ad5ff", "#51b7e3", "#234a61")
 THEME_ACCENTS = {**PIGMENT_THEMES, "fluent": FLUENT_ACCENTS}
 THEME_NAMES = {
-    "fluent": "Fluent",
-    "paper": "Paper / Soot · 中性",
+    "fluent": "Fluent · 经典",
+    "paper": "Paper · 中性",
     "ochre": "Ochre · 赭石",
     "gamboge": "Gamboge · 藤黄",
     "malachite": "Malachite · 孔雀石绿",

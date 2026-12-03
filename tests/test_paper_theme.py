@@ -49,7 +49,8 @@ def test_original_fluent_theme(mode, window, surface, workspace, ink, accent, se
     system = QPalette()
     system.setColor(QPalette.ColorRole.Window, QColor("#ffffff" if mode == "dark" else "#202020"))
     palette, style = editor_theme(system, mode=mode, theme="fluent")
-    assert THEME_NAMES["fluent"] == "Fluent"
+    assert THEME_NAMES["fluent"] == "Fluent · 经典"
+    assert THEME_NAMES["paper"] == "Paper · 中性"
     assert "fluent" in THEME_ACCENTS
     for role, color in (
         (QPalette.ColorRole.Window, window), (QPalette.ColorRole.Base, surface),

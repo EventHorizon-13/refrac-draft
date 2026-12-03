@@ -1648,7 +1648,7 @@ class StandardWindow(MainWindow):
         grid.addWidget(theme, 1, 1)
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
-        hint = QLabel("Fluent 恢复经典 Windows 11 风格；其余主题使用 Paper / Soot 底板。")
+        hint = QLabel("Fluent 使用经典 Windows 11 风格；其余主题共用中性底板，强调色不同。")
         hint.setWordWrap(True)
         hint.setProperty("role", "secondary")
         layout.addWidget(hint)
