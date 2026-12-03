@@ -38,3 +38,29 @@ def test_high_contrast_preserved():
     palette, style = editor_theme(system, contrast=True, mode="dark", theme="ochre")
     assert palette == system
     assert style == ""
+
+
+@pytest.mark.parametrize("mode,window,surface,workspace,ink,accent,selection", [
+    ("light", "#f3f3f3", "#ffffff", "#e9edf1", "#1b1b1b", "#005fb8", "#dcecff"),
+    ("dark", "#202020", "#282828", "#181818", "#f5f5f5", "#60cdff", "#234a61"),
+])
+def test_original_fluent_theme(mode, window, surface, workspace, ink, accent, selection):
+    from refracdraft.ui.fluent import THEME_NAMES, THEME_ACCENTS
+    system = QPalette()
+    system.setColor(QPalette.ColorRole.Window, QColor("#ffffff" if mode == "dark" else "#202020"))
+    palette, style = editor_theme(system, mode=mode, theme="fluent")
+    assert THEME_NAMES["fluent"] == "Fluent"
+    assert "fluent" in THEME_ACCENTS
+    for role, color in (
+        (QPalette.ColorRole.Window, window), (QPalette.ColorRole.Base, surface),
+        (QPalette.ColorRole.Dark, workspace), (QPalette.ColorRole.Text, ink),
+        (QPalette.ColorRole.Accent, accent), (QPalette.ColorRole.Highlight, selection),
+    ):
+        assert palette.color(role) == QColor(color)
+    assert f"background: {accent}" in style
+    assert "padding: 3px 8px; spacing: 2px;" in style
+    assert "border-radius: 4px;" in style
+    assert "QComboBox::down-arrow" in style
+    # Independent modes: selecting Fluent must not alter Pigment tokens.
+    paper, _ = editor_theme(system, mode=mode, theme="paper")
+    assert paper.window().color() == QColor("#13110F" if mode == "dark" else "#F9F5EE")

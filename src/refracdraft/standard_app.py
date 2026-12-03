@@ -529,13 +529,15 @@ def main() -> None:
             original_appearance = (window._appearance_mode, window._appearance_theme)
             if window.styleSheet():
                 try:
-                    from refracdraft.ui.fluent import PIGMENT_THEMES
+                    from refracdraft.ui.fluent import THEME_ACCENTS
                     for appearance_mode in ("light", "dark"):
-                        for appearance_theme, tokens in PIGMENT_THEMES.items():
+                        for appearance_theme, tokens in THEME_ACCENTS.items():
                             window._appearance_mode = appearance_mode
                             window._appearance_theme = appearance_theme
                             window._refresh_theme()
-                            expected_base = "#1E1C19" if appearance_mode == "dark" else "#EFEDE9"
+                            dark = appearance_mode == "dark"
+                            fluent = appearance_theme == "fluent"
+                            expected_base = ("#282828" if dark else "#ffffff") if fluent else ("#1E1C19" if dark else "#EFEDE9")
                             if table.palette().base().color() != QColor(expected_base):
                                 raise ValueError(f"主题底板不一致：{appearance_theme}/{appearance_mode}")
                             expected_accent = tokens[4 if appearance_mode == "dark" else 0]
@@ -544,8 +546,8 @@ def main() -> None:
                             if window.caption_bar is not None:
                                 from refracdraft.ui.caption_bar import CAPTION_GLYPH_BOUNDS
                                 bar = window.caption_bar
-                                expected_bg = QColor("#13110F" if appearance_mode == "dark" else "#F9F5EE")
-                                expected_fg = QColor("#EFEDE9" if appearance_mode == "dark" else "#13110F")
+                                expected_bg = QColor(("#202020" if dark else "#f3f3f3") if fluent else ("#13110F" if dark else "#F9F5EE"))
+                                expected_fg = QColor(("#f5f5f5" if dark else "#1b1b1b") if fluent else ("#EFEDE9" if dark else "#13110F"))
                                 if bar.colors.background != expected_bg or bar.colors.foreground != expected_fg:
                                     raise ValueError(f"标题栏主题色未同步：{appearance_theme}/{appearance_mode}")
                                 title_image = bar.title.grab().toImage()

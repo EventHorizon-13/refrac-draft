@@ -1,4 +1,4 @@
-"""Pigment themes: neutral Paper/Soot surfaces and selectable accent tokens."""
+"""Appearance themes: original Fluent and Pigment Paper/Soot palettes."""
 
 from __future__ import annotations
 
@@ -50,7 +50,10 @@ PIGMENT_THEMES = {
     "madder": ("#B03F64", "#963154", "#752140", "#FEE0E5", "#E77795", "#F898AF", "#E77795", "#55132D"),
     "cinnabar": ("#BA3B2C", "#9E2D21", "#7D1D15", "#FFE1DA", "#F17661", "#FE9A86", "#F17661", "#580F0B"),
 }
+FLUENT_ACCENTS = ("#005fb8", "#0054a5", "#00478a", "#dcecff", "#60cdff", "#7ad5ff", "#51b7e3", "#234a61")
+THEME_ACCENTS = {**PIGMENT_THEMES, "fluent": FLUENT_ACCENTS}
 THEME_NAMES = {
+    "fluent": "Fluent",
     "paper": "Paper / Soot · 中性",
     "ochre": "Ochre · 赭石",
     "gamboge": "Gamboge · 藤黄",
@@ -71,20 +74,52 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
 
     dark = mode == "dark" or (mode not in ("light", "dark") and
                              system.color(QPalette.ColorRole.Window).lightness() < 128)
-    window, surface, workspace = (
-        ("#13110F", "#1E1C19", "#13110F") if dark else ("#F9F5EE", "#EFEDE9", "#E5E1DD")
-    )
-    header, alternate = ("#2B2925", "#24211E") if dark else ("#E5E1DD", "#F4F1EB")
-    text, secondary, muted = (
-        ("#EFEDE9", "#A8A49E", "#8E8A84") if dark else ("#13110F", "#5B5853", "#75726C")
-    )
-    stroke, grid = ("#423F3B", "#423F3B") if dark else ("#D4D0CB", "#D4D0CB")
-    control, control_stroke = ("#1E1C19", "#75726C") if dark else ("#EFEDE9", "#A8A49E")
-    hover, pressed = ("#2B2925", "#423F3B") if dark else ("#E5E1DD", "#D4D0CB")
-    colors = PIGMENT_THEMES.get(theme, PIGMENT_THEMES["paper"])
-    accent, accent_hover, accent_pressed, selection = colors[4:] if dark else colors[:4]
-    on_accent = "#13110F" if dark else "#F9F5EE"
-    focus = ("#C1BDB7" if dark else "#5B5853") if theme == "paper" else accent
+    fluent = theme == "fluent"
+    if fluent:
+        window, surface, workspace = (
+            ("#202020", "#282828", "#181818") if dark else ("#f3f3f3", "#ffffff", "#e9edf1")
+        )
+        header, alternate = ("#252525", "#2d2d2d") if dark else ("#f8f8f8", "#fafafa")
+        text, secondary, muted = ("#f5f5f5", "#c4c4c4", "#a1a1a1") if dark else ("#1b1b1b", "#505050", "#666666")
+        stroke, grid = ("#444444", "#393939") if dark else ("#dedede", "#e9e9e9")
+        control, control_stroke = ("#323232", "#646464") if dark else ("#fefefe", "#858585")
+        hover, pressed = ("#3d3d3d", "#494949") if dark else ("#eaeaea", "#e0e0e0")
+        accent, accent_hover, accent_pressed, on_accent = (
+            ("#60cdff", "#7ad5ff", "#51b7e3", "#10202a") if dark
+            else ("#005fb8", "#0054a5", "#00478a", "#ffffff")
+        )
+        selection = "#234a61" if dark else "#dcecff"
+        focus = accent
+    else:
+        window, surface, workspace = (
+            ("#13110F", "#1E1C19", "#13110F") if dark else ("#F9F5EE", "#EFEDE9", "#E5E1DD")
+        )
+        header, alternate = ("#2B2925", "#24211E") if dark else ("#E5E1DD", "#F4F1EB")
+        text, secondary, muted = (
+            ("#EFEDE9", "#A8A49E", "#8E8A84") if dark else ("#13110F", "#5B5853", "#75726C")
+        )
+        stroke, grid = ("#423F3B", "#423F3B") if dark else ("#D4D0CB", "#D4D0CB")
+        control, control_stroke = ("#1E1C19", "#75726C") if dark else ("#EFEDE9", "#A8A49E")
+        hover, pressed = ("#2B2925", "#423F3B") if dark else ("#E5E1DD", "#D4D0CB")
+        colors = PIGMENT_THEMES.get(theme, PIGMENT_THEMES["paper"])
+        accent, accent_hover, accent_pressed, selection = colors[4:] if dark else colors[:4]
+        on_accent = "#13110F" if dark else "#F9F5EE"
+        focus = ("#C1BDB7" if dark else "#5B5853") if theme == "paper" else accent
+    # The original 0.6.0 density and control outlines are theme-specific.
+    # Keep the modern dropdowns, preview layout, and neutral text policy.
+    tool_padding = "3px 8px" if fluent else "6px 10px"
+    tool_spacing = 2 if fluent else 3
+    tool_height = 22 if fluent else 24
+    tool_button_padding = "3px 7px" if fluent else "4px 8px"
+    control_height = 20 if fluent else 22
+    button_padding = "3px 8px" if fluent else "4px 10px"
+    input_padding = "3px 7px" if fluent else "4px 7px"
+    radius = 4 if fluent else 6
+    control_bottom = f"border-bottom-color: {control_stroke};" if fluent else ""
+    heading_size = "" if fluent else "font-size: 14px;"
+    editor_background = selection if fluent else surface
+    tab_selection = header if fluent else selection
+    progress_border = "" if fluent else f"border: 1px solid {focus};"
     palette = QPalette(system)
     for role, color in (
         (QPalette.ColorRole.Window, window),
@@ -117,12 +152,12 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
         }}
         QToolBar {{
             background: {window}; border: 0; border-bottom: 1px solid {stroke};
-            padding: 6px 10px; spacing: 3px;
+            padding: {tool_padding}; spacing: {tool_spacing}px;
         }}
         QToolBar::separator {{ width: 1px; background: {stroke}; margin: 6px 6px; }}
         QToolBar QToolButton {{
-            min-height: 24px; padding: 4px 8px; border: 1px solid transparent;
-            border-radius: 6px; color: {text};
+            min-height: {tool_height}px; padding: {tool_button_padding}; border: 1px solid transparent;
+            border-radius: {radius}px; color: {text};
         }}
         QToolBar QToolButton:hover {{ background: {hover}; }}
         QToolBar QToolButton:pressed {{ background: {pressed}; }}
@@ -132,21 +167,21 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
 
         QFrame[panel="true"] {{ background: {surface}; border: 1px solid {stroke}; border-radius: 8px; }}
         QLabel {{ color: {text}; }}
-        QLabel[role="heading"] {{ color: {text}; font-size: 14px; font-weight: 600; }}
+        QLabel[role="heading"] {{ color: {text}; {heading_size} font-weight: 600; }}
         QLabel[role="secondary"] {{ color: {secondary}; }}
         QLabel[role="error"] {{ color: {text}; font-weight: 600; }}
         QStatusBar {{ background: {window}; color: {text}; border-top: 1px solid {stroke}; }}
         QStatusBar::item {{ border: 0; }}
 
         QPushButton {{
-            min-height: 22px; padding: 4px 10px; color: {text}; background: {control};
-            border: 1px solid {stroke};  border-radius: 6px;
+            min-height: {control_height}px; padding: {button_padding}; color: {text}; background: {control};
+            border: 1px solid {stroke}; {control_bottom} border-radius: {radius}px;
         }}
         QPushButton:hover {{ background: {hover}; }}
         QPushButton:pressed, QPushButton:checked {{ background: {pressed}; }}
         QPushButton:focus {{ border: 1px solid {focus}; }}
         QPushButton:disabled {{ color: {muted}; background: {header}; border: 1px solid {stroke}; }}
-        QPushButton[secondaryAccent="true"]:enabled {{ background: {selection}; color: {text}; }}
+        QPushButton[secondaryAccent="true"]:enabled {{ background: {control if fluent else selection}; color: {text}; }}
         QPushButton[secondaryAccent="true"]:hover {{ border-color: {focus}; }}
         QPushButton[secondaryAccent="true"]:pressed {{ background: {pressed}; }}
         QPushButton[primary="true"], QPushButton:default {{
@@ -159,8 +194,8 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
             color: {muted}; background: {header}; border-color: {stroke};
         }}
         QLineEdit, QComboBox, QSpinBox {{
-            min-height: 22px; padding: 4px 7px; color: {text}; background: {control};
-            border: 1px solid {stroke};  border-radius: 6px;
+            min-height: {control_height}px; padding: {input_padding}; color: {text}; background: {control};
+            border: 1px solid {stroke}; {control_bottom} border-radius: {radius}px;
         }}
         QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {focus}; }}
         QComboBox {{ padding-right: 26px; }}
@@ -176,7 +211,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {muted}; background: {header}; }}
         QLineEdit[cellEditor="true"], QLineEdit[cellEditor="true"]:focus {{
             min-height: 0; padding: 0 4px; border-radius: 0; border: 1px solid {focus}; outline: none;
-            background: {surface}; color: {text}; selection-background-color: {accent}; selection-color: {on_accent};
+            background: {editor_background}; color: {text}; selection-background-color: {accent}; selection-color: {on_accent};
         }}
         QPushButton#boardFaceProfileButton {{ min-height: 0; padding: 1px 4px; margin: 2px 4px; }}
         QPushButton#previewFullWindowButton {{ padding-left: 2px; padding-right: 2px; }}
@@ -204,7 +239,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
 
         QPlainTextEdit#taskLog {{
             background: {workspace}; color: {text}; border: 1px solid {stroke};
-            border-radius: 6px; padding: 4px; selection-background-color: {selection};
+            border-radius: {radius}px; padding: 4px; selection-background-color: {selection};
             selection-color: {text};
         }}
         QWidget#parameterHeader, QFrame#previewHeader {{ background: {surface}; border: 0; border-bottom: 1px solid {stroke}; }}
@@ -226,20 +261,20 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
         QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
         QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
         QWidget#cutOutline {{ background: {surface}; color: {text}; }}
-        QScrollArea#cutFields {{ background: {surface}; border: 1px solid {stroke}; border-radius: 6px; }}
+        QScrollArea#cutFields {{ background: {surface}; border: 1px solid {stroke}; border-radius: {radius}px; }}
         QWidget#cutFieldContents {{ background: {surface}; }}
         QTabBar::tab {{
             background: {header}; color: {secondary}; padding: 5px 12px;
             border: 1px solid transparent; border-bottom: 2px solid transparent;
         }}
         QTabBar::tab:hover {{ background: {hover}; }}
-        QTabBar::tab:selected {{ color: {text}; background: {selection}; border-bottom-color: {focus}; }}
+        QTabBar::tab:selected {{ color: {text}; background: {tab_selection}; border-bottom-color: {focus}; }}
         QTabBar::tab:focus {{ border-color: {focus}; }}
         QProgressBar {{
-            min-height: 15px; border: 1px solid {stroke}; border-radius: 6px;
+            min-height: 15px; border: 1px solid {stroke}; border-radius: {radius}px;
             background: {alternate}; color: {text}; text-align: center;
         }}
-        QProgressBar::chunk {{ background: {selection}; border: 1px solid {focus}; border-radius: 3px; }}
+        QProgressBar::chunk {{ background: {selection}; {progress_border} border-radius: 3px; }}
     """
 
 

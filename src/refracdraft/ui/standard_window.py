@@ -109,7 +109,7 @@ from refracdraft.standard_sheet import (
 from refracdraft.ui.about import AboutDialog
 from refracdraft.ui.board_face_dialog import BoardFaceDialog
 from refracdraft.ui.fluent import (
-    APPEARANCE_MODES, PIGMENT_THEMES, THEME_NAMES, command_icon, editor_theme, windows_contrast_enabled,
+    APPEARANCE_MODES, THEME_NAMES, command_icon, editor_theme, windows_contrast_enabled,
 )
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 from refracdraft.ui.win_appearance import NativeTitleBarSync
@@ -1027,7 +1027,7 @@ class StandardWindow(MainWindow):
         self._appearance_theme = self._settings.value("appearance/theme", "paper", type=str)
         if self._appearance_mode not in APPEARANCE_MODES:
             self._appearance_mode = "system"
-        if self._appearance_theme not in PIGMENT_THEMES:
+        if self._appearance_theme not in THEME_NAMES:
             self._appearance_theme = "paper"
         self._history_ready = False
         self._history_restoring = False
@@ -1642,13 +1642,13 @@ class StandardWindow(MainWindow):
         for key, title in THEME_NAMES.items():
             theme.addItem(title, key)
         theme.setCurrentIndex(theme.findData(previous[1]))
-        theme_label = QLabel("强调主题")
+        theme_label = QLabel("界面主题")
         theme_label.setBuddy(theme)
         grid.addWidget(theme_label, 1, 0)
         grid.addWidget(theme, 1, 1)
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
-        hint = QLabel("Paper / Soot 为统一深浅底板，主题色用于按钮背景与选中状态。")
+        hint = QLabel("Fluent 恢复经典 Windows 11 风格；其余主题使用 Paper / Soot 底板。")
         hint.setWordWrap(True)
         hint.setProperty("role", "secondary")
         layout.addWidget(hint)
