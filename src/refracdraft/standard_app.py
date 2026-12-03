@@ -550,6 +550,14 @@ def main() -> None:
                             expected_accent = tokens[4 if appearance_mode == "dark" else 0]
                             if f"background: {expected_accent}" not in window.styleSheet():
                                 raise ValueError(f"主题强调背景未应用：{appearance_theme}/{appearance_mode}")
+                            from refracdraft.ui.fluent import checkbox_colors, contrast_ratio
+                            check_fill, check_ink = checkbox_colors(window.palette(), appearance_theme)
+                            if table.property("checkFill") != check_fill or table.property("checkInk") != check_ink:
+                                raise ValueError("参数表对勾主题颜色未同步")
+                            if contrast_ratio(check_fill, check_ink) < 4.5:
+                                raise ValueError("对勾颜色对比度不足")
+                            if f"background: {check_fill}; border-color: {check_fill}; image:" not in window.styleSheet():
+                                raise ValueError("普通复选框未使用主题色")
                             if window.caption_bar is not None:
                                 from refracdraft.ui.caption_bar import CAPTION_GLYPH_BOUNDS
                                 bar = window.caption_bar
@@ -571,16 +579,26 @@ def main() -> None:
                                     for checked in (False, True):
                                         pin.setChecked(checked)
                                         rendered = pin.grab().toImage().scaled(pin.width(), pin.height())
-                                        if rendered.pixelColor(1, 1) != expected_bg:
-                                            raise ValueError("置顶状态不应改变标题栏按钮背景")
+                                        w, h = rendered.width(), rendered.height()
+                                        for x, y in ((1, h//2), (w-2, h//2), (w//2, 1), (w//2, h-2)):
+                                            if rendered.pixelColor(x, y) != expected_bg:
+                                                raise ValueError("置顶色块未保留四边留白")
+                                        tile_color = bar.colors.pin_active if checked else expected_bg
+                                        for x, y in ((7, h//2), (w-8, h//2), (w//2, 6), (w//2, h-7)):
+                                            if rendered.pixelColor(x, y) != tile_color:
+                                                raise ValueError("置顶圆角色块未正确绘制")
+                                        if checked and rendered.pixelColor(4, 4) != expected_bg:
+                                            raise ValueError("置顶色块缺少圆角")
                                         images.append(rendered)
                                     from refracdraft.ui.fluent import pin_accent, contrast_ratio
                                     if contrast_ratio(bar.colors.pin_active, expected_bg) < 3.0:
-                                        raise ValueError("置顶图标对比度不足")
+                                        raise ValueError("置顶色块对比度不足")
+                                    if contrast_ratio(bar.colors.pin_ink, bar.colors.pin_active) < 4.5:
+                                        raise ValueError("置顶图标与色块对比度不足")
                                     wanted = QColor(pin_accent(appearance_theme, dark))
                                     if contrast_ratio(wanted, expected_bg) >= 3.0 and contrast_ratio(wanted, bar.colors.hover) >= 3.0 and bar.colors.pin_active != wanted:
                                         raise ValueError("置顶颜色未匹配主题")
-                                    if bar.colors.pin_active != bar.colors.icon and images[0] == images[1]:
+                                    if images[0] == images[1]:
                                         raise ValueError("置顶图标未随状态变色")
                                 finally:
                                     pin.setChecked(was_checked)
@@ -588,7 +606,7 @@ def main() -> None:
                                     # Inspect actual rendering even if the OS palette differs.
                                     button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
                                     button.clearFocus()
-                                    image = button.grab().toImage().scaled(button.width(), button.height())
+                                    image = images[0] if kind == "pin" else button.grab().toImage().scaled(button.width(), button.height())
                                     bg = bar.colors.selected if button.isChecked() and kind != "pin" else expected_bg
                                     if image.pixelColor(1, 1) != bg or image.pixelColor(image.width()-2, 1) != bg:
                                         raise ValueError(f"{kind} 标题栏按钮背景不一致")

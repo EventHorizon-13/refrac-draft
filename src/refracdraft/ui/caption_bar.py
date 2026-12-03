@@ -16,6 +16,8 @@ CAPTION_HEIGHT = 32
 CAPTION_BUTTON_WIDTH = 44
 CAPTION_ICON_SIZE = 10
 CAPTION_ICON_STROKE = 1.0
+PIN_TILE_INSET = 4
+PIN_TILE_RADIUS = 6
 CAPTION_GLYPH_BOUNDS = {
     "pin": (9, 12),
     "minimize": (10, 1),
@@ -33,6 +35,7 @@ class CaptionColors:
     selected: QColor
     focus: QColor
     pin_active: QColor
+    pin_ink: QColor
     close_hover: QColor
     close_pressed: QColor
     close_foreground: QColor
@@ -45,16 +48,19 @@ class CaptionColors:
         selected = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight)
         focus = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Accent)
         if contrast:
-            return cls(bg, fg, fg, selected, selected, focus, focus, selected, selected,
-                       palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText))
+            highlighted_ink = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText)
+            return cls(bg, fg, fg, selected, selected, focus, selected, highlighted_ink,
+                       selected, selected, highlighted_ink)
         dark = bg.lightness() < 128
         fluent = bg.name().lower() in ("#202020", "#f3f3f3")
         icon = QColor("#c4c4c4" if dark else "#505050") if fluent else QColor("#A8A49E" if dark else "#5B5853")
         hover = QColor("#3d3d3d" if dark else "#eaeaea") if fluent else palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.AlternateBase)
-        from refracdraft.ui.fluent import readable_color
+        from refracdraft.ui.fluent import readable_color, contrast_ratio
         pin_active = QColor(readable_color(QColor(accent).name() if accent is not None else focus.name(),
                                            (bg.name(), hover.name()), 3.0, fg.name()))
-        return cls(bg, fg, icon, hover, selected, focus, pin_active,
+        pin_ink = max((QColor("#FFFFFF"), QColor("#000000")),
+                      key=lambda ink: contrast_ratio(ink, pin_active))
+        return cls(bg, fg, icon, hover, selected, focus, pin_active, pin_ink,
                    QColor("#BA3B2C"), QColor("#9E2D21"), QColor("#F9F5EE"))
 
 
@@ -105,11 +111,8 @@ class CaptionButton(QAbstractButton):
             bg = colors.close_pressed if self.isDown() else colors.close_hover
             fg = colors.close_foreground
         elif self.kind == "pin":
-            # Pin state belongs to the glyph, not a persistent colored tile.
-            if self.isDown() or self.underMouse():
-                bg = colors.hover
             if self.isChecked():
-                fg = colors.pin_active
+                fg = colors.pin_ink
             elif self.isDown() or self.underMouse():
                 fg = colors.foreground
         elif self.isDown() or self.isChecked():
@@ -119,7 +122,19 @@ class CaptionButton(QAbstractButton):
             bg = colors.hover
             fg = colors.foreground
         p.fillRect(self.rect(), bg)
-        if self.hasFocus() and self._keyboard_focus:
+        if self.kind == "pin":
+            tile = QRectF(self.rect()).adjusted(PIN_TILE_INSET, PIN_TILE_INSET,
+                                                -PIN_TILE_INSET, -PIN_TILE_INSET)
+            if self.isChecked() or self.underMouse() or self.isDown():
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(colors.pin_active if self.isChecked() else colors.hover)
+                p.drawRoundedRect(tile, PIN_TILE_RADIUS, PIN_TILE_RADIUS)
+            if self.hasFocus() and self._keyboard_focus:
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.setPen(QPen(colors.pin_ink if self.isChecked() else colors.focus, 1))
+                p.drawRoundedRect(tile.adjusted(1.5, 1.5, -1.5, -1.5),
+                                  PIN_TILE_RADIUS - 1.5, PIN_TILE_RADIUS - 1.5)
+        elif self.hasFocus() and self._keyboard_focus:
             p.setPen(QPen(colors.focus, 1))
             p.drawRect(self.rect().adjusted(3, 3, -4, -4))
         # Align strokes to the pixel grid at 100%; Qt scales these logical

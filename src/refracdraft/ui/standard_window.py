@@ -115,7 +115,7 @@ from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 from refracdraft.ui.win_appearance import NativeTitleBarSync
 from refracdraft.ui.caption_bar import CaptionBar, native_resize_result
 from refracdraft.ui.win_frame import configure_native_frame, native_client_result
-from refracdraft.ui.fluent import pin_accent
+from refracdraft.ui.fluent import pin_accent, checkbox_colors
 
 
 @dataclass(frozen=True)
@@ -516,14 +516,16 @@ class ParameterDelegate(QStyledItemDelegate):
                 )
             else:
                 palette = option.palette
-                border = palette.accent().color() if checked else palette.mid().color()
+                fill = QColor(self.parent().property("checkFill") or palette.accent().color().name())
+                border = fill if checked else palette.mid().color()
                 painter.setRenderHint(QPainter.RenderHint.Antialiasing)
                 painter.setPen(QPen(border, 1))
                 painter.setBrush(border if checked else palette.base())
                 painter.drawRoundedRect(indicator.adjusted(1, 1, -1, -1), 3, 3)
                 if checked:
-                    mark = Qt.GlobalColor.black if border.lightness() > 150 else Qt.GlobalColor.white
-                    painter.setPen(QPen(mark, 1.4))
+                    mark = QColor(self.parent().property("checkInk") or "#FFFFFF")
+                    painter.setPen(QPen(mark, 1.4, Qt.PenStyle.SolidLine,
+                                        Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
                     x, y = indicator.x(), indicator.y()
                     painter.drawLine(QPointF(x + 4, y + 8), QPointF(x + 7, y + 11))
                     painter.drawLine(QPointF(x + 7, y + 11), QPointF(x + 12, y + 5))
@@ -1391,6 +1393,10 @@ class StandardWindow(MainWindow):
             mode=self._appearance_mode, theme=self._appearance_theme,
         )
         self.parameter_table.setProperty("systemContrast", contrast)
+        if not contrast:
+            check_fill, check_ink = checkbox_colors(palette, self._appearance_theme)
+            self.parameter_table.setProperty("checkFill", check_fill)
+            self.parameter_table.setProperty("checkInk", check_ink)
         self.parameter_table.viewport().setProperty("systemContrast", contrast)
         self.setPalette(palette)
         self.parameter_table.setPalette(palette)

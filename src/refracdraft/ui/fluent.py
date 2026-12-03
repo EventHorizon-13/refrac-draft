@@ -123,6 +123,19 @@ def pin_accent(theme, dark):
     return accent
 
 
+def checkbox_colors(palette: QPalette, theme: str) -> tuple[str, str]:
+    """Shared checkbox fill and mark for item delegates and standard widgets."""
+    dark = palette.window().color().lightness() < 128
+    backgrounds = tuple(palette.color(role).name() for role in (
+        QPalette.ColorRole.Window, QPalette.ColorRole.Base,
+        QPalette.ColorRole.AlternateBase, QPalette.ColorRole.Highlight,
+    ))
+    fill = readable_color(pin_accent(theme, dark), backgrounds, 3.0,
+                          "#FFFFFF" if dark else "#000000")
+    ink = max(("#FFFFFF", "#000000"), key=lambda color: contrast_ratio(color, fill))
+    return fill, ink
+
+
 def semantic_color(role: str, dark: bool) -> str:
     pigment = {"danger": "cinnabar", "warning": "gamboge", "success": "malachite",
                "info": "prussian", "focus": "lapis", "tag": "mauve", "badge": "madder",
@@ -263,6 +276,8 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
     for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(muted))
 
+    check_fill, check_ink = checkbox_colors(palette, theme)
+    check_icon = resource_path(f"assets/ui/check-{'white' if check_ink == '#FFFFFF' else 'black'}.svg").as_posix()
     combo_arrow = resource_path(f"assets/ui/chevron-{'dark' if dark else 'light'}.svg").as_posix()
     combo_arrow_disabled = resource_path(f"assets/ui/chevron-{'dark' if dark else 'light'}-disabled.svg").as_posix()
     return palette, f"""
@@ -336,6 +351,16 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
         QPushButton#previewFullWindowButton {{ padding-left: 2px; padding-right: 2px; }}
         QCheckBox {{ color: {text}; }}
         QCheckBox:focus {{ outline: 1px solid {focus}; }}
+        QCheckBox::indicator {{
+            width: 14px; height: 14px; border: 1px solid {control_stroke};
+            border-radius: 3px; background: {surface};
+        }}
+        QCheckBox::indicator:hover {{ border-color: {check_fill}; }}
+        QCheckBox::indicator:checked {{
+            background: {check_fill}; border-color: {check_fill}; image: url("{check_icon}");
+        }}
+        QCheckBox::indicator:disabled {{ background: {header}; border-color: {stroke}; }}
+        QCheckBox::indicator:checked:disabled {{ background: {muted}; border-color: {muted}; image: url("{check_icon}"); }}
 
         QTableWidget#moduleParameterTable {{
             border: 0; background: {surface}; color: {text}; gridline-color: {grid};

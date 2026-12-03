@@ -117,6 +117,7 @@ def test_readable_ui_and_pin(mode, theme):
         assert contrast_ratio(palette.text().color(), palette.color(role)) >= 4.5
     assert contrast_ratio(colors.pin_active, colors.background) >= 3
     assert contrast_ratio(colors.pin_active, colors.hover) >= 3
+    assert contrast_ratio(colors.pin_ink, colors.pin_active) >= 4.5
     match = re.search(r'QPushButton\[primary="true"\], QPushButton:default\s*\{\s*background: (#[0-9a-fA-F]+); color: (#[0-9a-fA-F]+)', style)
     assert match is not None
     assert contrast_ratio(*match.groups()) >= 4.5
@@ -142,3 +143,31 @@ def test_pin_blue_fallback_only_for_neutral_theme(dark, blue):
     assert colors.pin_active != colors.icon
     assert contrast_ratio(colors.pin_active, colors.background) >= 4.5
     assert palette.color(QPalette.ColorRole.Window) == QColor("#13110F" if dark else "#F9F5EE")
+
+
+def test_pin_tile_geometry():
+    from refracdraft.ui.caption_bar import (
+        CAPTION_BUTTON_WIDTH, CAPTION_HEIGHT, PIN_TILE_INSET, PIN_TILE_RADIUS,
+    )
+    assert PIN_TILE_INSET == 4
+    assert PIN_TILE_RADIUS == 6
+    assert CAPTION_BUTTON_WIDTH - 2 * PIN_TILE_INSET == 36
+    assert CAPTION_HEIGHT - 2 * PIN_TILE_INSET == 24
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("theme", ["fluent", *PIGMENT_THEMES])
+def test_checkbox_theme_contrast(mode, theme):
+    from refracdraft.ui.fluent import checkbox_colors, contrast_ratio
+    from refracdraft.resources import resource_path
+    palette, style = editor_theme(QPalette(), mode=mode, theme=theme)
+    fill, ink = checkbox_colors(palette, theme)
+    assert contrast_ratio(fill, ink) >= 4.5
+    for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base,
+                 QPalette.ColorRole.AlternateBase, QPalette.ColorRole.Highlight):
+        assert contrast_ratio(fill, palette.color(role)) >= 3
+    assert f"background: {fill}; border-color: {fill}; image:" in style
+    for color in ("white", "black"):
+        assert resource_path(f"assets/ui/check-{color}.svg").is_file()
+    if theme == "paper":
+        assert fill == ("#60cdff" if mode == "dark" else "#005fb8")
