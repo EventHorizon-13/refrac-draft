@@ -171,3 +171,21 @@ def test_checkbox_theme_contrast(mode, theme):
         assert resource_path(f"assets/ui/check-{color}.svg").is_file()
     if theme == "paper":
         assert fill == ("#60cdff" if mode == "dark" else "#005fb8")
+
+
+def test_parameter_text_geometry_is_centered_and_stable():
+    from PySide6.QtCore import QRect
+    from refracdraft.ui.standard_window import _cell_text_rect, _preset_button_rect
+    for width in (50, 64, 81, 120):
+        cell = QRect(12, 10, width, 28)
+        for has_options in (False, True):
+            text = _cell_text_rect(cell, has_options)
+            assert text.isValid()
+            assert text.left() + text.right() == cell.left() + cell.right()
+            assert text.top() == cell.top() and text.bottom() == cell.bottom()
+            if has_options:
+                assert text.right() < _preset_button_rect(cell).left()
+        note = _cell_text_rect(cell, True, left_aligned=True)
+        assert note.left() == cell.left() + 4
+        assert note.right() < _preset_button_rect(cell).left()
+        assert _preset_button_rect(cell).center().y() == cell.center().y()

@@ -125,8 +125,9 @@ def pin_accent(theme, dark):
 
 def checkbox_colors(palette: QPalette, theme: str) -> tuple[str, str]:
     """Shared checkbox fill and mark for item delegates and standard widgets."""
-    dark = palette.window().color().lightness() < 128
-    backgrounds = tuple(palette.color(role).name() for role in (
+    active = QPalette.ColorGroup.Active
+    dark = palette.color(active, QPalette.ColorRole.Window).lightness() < 128
+    backgrounds = tuple(palette.color(active, role).name() for role in (
         QPalette.ColorRole.Window, QPalette.ColorRole.Base,
         QPalette.ColorRole.AlternateBase, QPalette.ColorRole.Highlight,
     ))

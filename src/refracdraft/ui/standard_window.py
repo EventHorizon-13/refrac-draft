@@ -226,7 +226,19 @@ class OperationProgress(QDialog):
 
 
 def _preset_button_rect(cell_rect: QRect) -> QRect:
-    return QRect(cell_rect.right() - 15, cell_rect.top(), 16, cell_rect.height() - 7)
+    return QRect(cell_rect.right() - 15, cell_rect.top(), 16, cell_rect.height())
+
+
+def _cell_text_rect(cell_rect: QRect, has_options: bool, *, left_aligned: bool = False) -> QRect:
+    """Identical display geometry in normal/selected states; centered dropdown text."""
+    rect = cell_rect.adjusted(4, 0, -4, 0)
+    if has_options:
+        right = min(rect.right(), _preset_button_rect(cell_rect).left() - 2)
+        rect.setRight(right)
+        if not left_aligned:
+            # Reserve the same space on both sides to center within the whole cell.
+            rect.setLeft(cell_rect.left() + cell_rect.right() - right)
+    return rect
 
 
 _BACKGROUND_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="refracdraft")
@@ -411,18 +423,20 @@ class ParameterDelegate(QStyledItemDelegate):
     def _paint_cell_text(self, painter, option, index) -> None:
         styled = QStyleOptionViewItem(option)
         self.initStyleOption(styled, index)
-        rect = styled.rect.adjusted(4, 0, -4, 0)
-        if COLUMN_SPECS[index.column()].options:
-            rect.setRight(min(rect.right(), _preset_button_rect(styled.rect).left() - 2))
+        spec = COLUMN_SPECS[index.column()]
+        rect = _cell_text_rect(styled.rect, bool(spec.options), left_aligned=spec.key == "source_note")
         if not rect.isValid():
             return
         painter.save()
         painter.setClipRect(rect, Qt.ClipOperation.IntersectClip)
         painter.setFont(styled.font)
-        painter.setPen(styled.palette.color(QPalette.ColorRole.HighlightedText))
+        role = (QPalette.ColorRole.HighlightedText if styled.state & QStyle.StateFlag.State_Selected
+                else QPalette.ColorRole.Text)
+        painter.setPen(styled.palette.color(role))
         text = " ".join(styled.text.splitlines())
         text = painter.fontMetrics().elidedText(text, styled.textElideMode, rect.width())
-        painter.drawText(rect, int(styled.displayAlignment), text)
+        alignment = NOTE_ALIGNMENT if spec.key == "source_note" else Qt.AlignmentFlag.AlignCenter
+        painter.drawText(rect, int(alignment), text)
         painter.restore()
 
     def _paint_cell_focus(self, painter, option) -> None:
@@ -440,19 +454,11 @@ class ParameterDelegate(QStyledItemDelegate):
         text = " ".join(styled.text.splitlines())
         labels = tuple(TAPER_LABEL_PATTERN.finditer(text))
         if not labels:
-            if styled.state & QStyle.StateFlag.State_Selected and not self.parent().property("systemContrast"):
-                self._paint_cell_text(painter, option, index)
-            else:
-                super().paint(painter, option, index)
+            self._paint_cell_text(painter, option, index)
             return
-        widget = self.parent()
-        style = widget.style()
-        rect = style.subElementRect(QStyle.SubElement.SE_ItemViewItemText, styled, widget)
-        rect.setRight(min(rect.right(), _preset_button_rect(styled.rect).left() - 2))
-        rect.adjust(3, 0, 0, 0)
-        styled.text = ""
-        if not (styled.state & QStyle.StateFlag.State_Selected and not widget.property("systemContrast")):
-            style.drawControl(QStyle.ControlElement.CE_ItemViewItem, styled, painter, widget)
+        rect = _cell_text_rect(styled.rect, bool(COLUMN_SPECS[index.column()].options), left_aligned=True)
+        if not rect.isValid():
+            return
         layout = QTextLayout(text, styled.font)
         text_option = QTextOption()
         text_option.setWrapMode(QTextOption.WrapMode.NoWrap)
@@ -532,17 +538,13 @@ class ParameterDelegate(QStyledItemDelegate):
             self._paint_cell_focus(painter, option)
             painter.restore()
             return
-        custom_selection = bool(option.state & QStyle.StateFlag.State_Selected) and not self.parent().property("systemContrast")
-        if custom_selection:
-            # The native Windows item painter adds a rounded focus/highlight frame.
-            # Draw the same flat selection as the checkbox path instead.
-            painter.fillRect(option.rect, background)
+        # Both states must use the identical text rectangle, alignment and font.
+        # Use the system palette in contrast mode without a different text path.
+        painter.fillRect(option.rect, background)
         if spec.key == "source_note":
             self._paint_note(painter, option, index)
-        elif custom_selection:
-            self._paint_cell_text(painter, option, index)
         else:
-            super().paint(painter, option, index)
+            self._paint_cell_text(painter, option, index)
         if spec.options:
             button = QStyleOption()
             button.initFrom(self.parent())
@@ -550,8 +552,7 @@ class ParameterDelegate(QStyledItemDelegate):
             self.parent().style().drawPrimitive(
                 QStyle.PrimitiveElement.PE_IndicatorArrowDown, button, painter, self.parent()
             )
-        if custom_selection:
-            self._paint_cell_focus(painter, option)
+        self._paint_cell_focus(painter, option)
 
 
 class ParameterTable(QTableWidget):
@@ -1393,15 +1394,18 @@ class StandardWindow(MainWindow):
             mode=self._appearance_mode, theme=self._appearance_theme,
         )
         self.parameter_table.setProperty("systemContrast", contrast)
-        if not contrast:
-            check_fill, check_ink = checkbox_colors(palette, self._appearance_theme)
-            self.parameter_table.setProperty("checkFill", check_fill)
-            self.parameter_table.setProperty("checkInk", check_ink)
         self.parameter_table.viewport().setProperty("systemContrast", contrast)
         self.setPalette(palette)
         self.parameter_table.setPalette(palette)
         self.preview.setPalette(palette)
         self.setStyleSheet(stylesheet)
+        # Use the original theme tokens, not the palette mutated by Qt's QSS polish.
+        self._theme_palette = QPalette(palette)
+        if not contrast:
+            check_fill, check_ink = checkbox_colors(self._theme_palette, self._appearance_theme)
+            self.parameter_table.setProperty("checkFill", check_fill)
+            self.parameter_table.setProperty("checkInk", check_ink)
+        self.parameter_table.viewport().update()
         if self.caption_bar is not None:
             self.caption_bar.set_theme(palette, contrast=contrast, accent=pin_accent(
                 self._appearance_theme, palette.window().color().lightness() < 128))

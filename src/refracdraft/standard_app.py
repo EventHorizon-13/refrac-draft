@@ -551,13 +551,41 @@ def main() -> None:
                             if f"background: {expected_accent}" not in window.styleSheet():
                                 raise ValueError(f"主题强调背景未应用：{appearance_theme}/{appearance_mode}")
                             from refracdraft.ui.fluent import checkbox_colors, contrast_ratio
-                            check_fill, check_ink = checkbox_colors(window.palette(), appearance_theme)
+                            from refracdraft.ui.fluent import editor_theme
+                            canonical_palette, _ = editor_theme(app.palette(), mode=appearance_mode, theme=appearance_theme)
+                            check_fill, check_ink = checkbox_colors(canonical_palette, appearance_theme)
                             if table.property("checkFill") != check_fill or table.property("checkInk") != check_ink:
-                                raise ValueError("参数表对勾主题颜色未同步")
+                                raise ValueError(f"参数表对勾主题颜色未同步：{appearance_theme}/{appearance_mode}，"
+                                                 f"实际 {table.property('checkFill')}/{table.property('checkInk')}，"
+                                                 f"预期 {check_fill}/{check_ink}")
                             if contrast_ratio(check_fill, check_ink) < 4.5:
                                 raise ValueError("对勾颜色对比度不足")
                             if f"background: {check_fill}; border-color: {check_fill}; image:" not in window.styleSheet():
                                 raise ValueError("普通复选框未使用主题色")
+                            from PySide6.QtCore import QRect
+                            from PySide6.QtGui import QImage, QPainter
+                            from PySide6.QtWidgets import QStyleOptionViewItem, QStyle
+                            check_col = COLUMN_INDEX["board_exists"]
+                            check_item = table.item(0, check_col)
+                            saved_check = check_item.checkState()
+                            try:
+                                check_item.setCheckState(Qt.CheckState.Checked)
+                                check_opt = QStyleOptionViewItem()
+                                check_opt.initFrom(table)
+                                check_opt.rect = QRect(0, 0, 64, 28)
+                                check_opt.palette = canonical_palette
+                                check_opt.state = QStyle.StateFlag.State_Enabled
+                                check_image = QImage(64, 28, QImage.Format.Format_RGB32)
+                                check_image.fill(canonical_palette.base().color())
+                                check_painter = QPainter(check_image)
+                                try:
+                                    table.itemDelegate().paint(check_painter, check_opt, table.model().index(0, check_col))
+                                finally:
+                                    check_painter.end()
+                                if check_image.pixelColor(27, 9) != QColor(check_fill):
+                                    raise ValueError(f"参数表复选框实际绘制色不正确：{appearance_theme}/{appearance_mode}")
+                            finally:
+                                check_item.setCheckState(saved_check)
                             if window.caption_bar is not None:
                                 from refracdraft.ui.caption_bar import CAPTION_GLYPH_BOUNDS
                                 bar = window.caption_bar
