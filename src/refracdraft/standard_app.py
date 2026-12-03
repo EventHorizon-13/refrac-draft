@@ -574,7 +574,13 @@ def main() -> None:
                                         if rendered.pixelColor(1, 1) != expected_bg:
                                             raise ValueError("置顶状态不应改变标题栏按钮背景")
                                         images.append(rendered)
-                                    if bar.colors.focus != bar.colors.icon and images[0] == images[1]:
+                                    from refracdraft.ui.fluent import theme_accent, contrast_ratio
+                                    if contrast_ratio(bar.colors.pin_active, expected_bg) < 3.0:
+                                        raise ValueError("置顶图标对比度不足")
+                                    wanted = QColor(theme_accent(appearance_theme, dark))
+                                    if contrast_ratio(wanted, expected_bg) >= 3.0 and contrast_ratio(wanted, bar.colors.hover) >= 3.0 and bar.colors.pin_active != wanted:
+                                        raise ValueError("置顶颜色未匹配主题")
+                                    if bar.colors.pin_active != bar.colors.icon and images[0] == images[1]:
                                         raise ValueError("置顶图标未随状态变色")
                                 finally:
                                     pin.setChecked(was_checked)

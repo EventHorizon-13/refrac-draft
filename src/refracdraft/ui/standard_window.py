@@ -114,6 +114,8 @@ from refracdraft.ui.fluent import (
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 from refracdraft.ui.win_appearance import NativeTitleBarSync
 from refracdraft.ui.caption_bar import CaptionBar, native_resize_result
+from refracdraft.ui.win_frame import configure_native_frame, native_client_result
+from refracdraft.ui.fluent import theme_accent
 
 
 @dataclass(frozen=True)
@@ -1395,7 +1397,8 @@ class StandardWindow(MainWindow):
         self.preview.setPalette(palette)
         self.setStyleSheet(stylesheet)
         if self.caption_bar is not None:
-            self.caption_bar.set_theme(palette, contrast=contrast)
+            self.caption_bar.set_theme(palette, contrast=contrast, accent=theme_accent(
+                self._appearance_theme, palette.window().color().lightness() < 128))
             self.caption_bar.sync_pin(self.stay_on_top_action.isChecked())
         self._log_highlighter.error_color = palette.text().color() if contrast else QColor(
             "#F17661" if palette.window().color().lightness() < 128 else "#9E2D21"
@@ -1463,6 +1466,9 @@ class StandardWindow(MainWindow):
     def nativeEvent(self, event_type, message):
         if getattr(self, "caption_bar", None) is not None:
             try:
+                client = native_client_result(self, message)
+                if client is not None:
+                    return True, client
                 hit = native_resize_result(self, message)
                 if hit is not None:
                     return True, hit
@@ -1478,6 +1484,11 @@ class StandardWindow(MainWindow):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if self._uses_native_topmost():
+            if self.caption_bar is not None:
+                try:
+                    configure_native_frame(self)
+                except (OSError, AttributeError, ValueError) as exc:
+                    self._append_log(f"原生窗口框架设置失败：{exc}", error=True)
             QTimer.singleShot(0, self._restore_native_topmost)
 
     def _restore_native_topmost(self) -> None:

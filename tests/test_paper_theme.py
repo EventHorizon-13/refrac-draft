@@ -87,8 +87,10 @@ def test_pigment_surfaces_are_distinct_and_readable(dark):
         assert tuple(ramp) == PIGMENT_STEPS
         assert all(QColor(color).isValid() for color in ramp.values())
     surfaces = [pigment_surfaces(theme, dark) for theme in PIGMENT_RAMPS]
-    for role in ("window", "surface", "workspace", "header", "stroke", "control"):
-        assert len({tokens[role] for tokens in surfaces}) == 8
+    for role in ("surface", "workspace", "control", "alternate"):
+        assert len({tokens[role] for tokens in surfaces}) == 1
+    for role in ("header", "stroke"):
+        assert len({tokens[role] for tokens in surfaces}) >= 6
     for theme, tokens in zip(PIGMENT_RAMPS, surfaces, strict=True):
         palette, style = editor_theme(QPalette(), mode="dark" if dark else "light", theme=theme)
         ink = palette.text().color().name()
@@ -99,3 +101,29 @@ def test_pigment_surfaces_are_distinct_and_readable(dark):
         assert f'background: {tokens["header"]}' in style
         assert f'background: {semantic_color("danger", dark)}' in style
         assert f'background: {semantic_color("success", dark)}' in style
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+@pytest.mark.parametrize("theme", ["fluent", *PIGMENT_THEMES])
+def test_readable_ui_and_pin(mode, theme):
+    from refracdraft.ui.fluent import contrast_ratio, theme_accent
+    from refracdraft.ui.caption_bar import CaptionColors
+    import re
+    palette, style = editor_theme(QPalette(), mode=mode, theme=theme)
+    colors = CaptionColors.from_palette(palette, accent=theme_accent(theme, mode == "dark"))
+    for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base,
+                 QPalette.ColorRole.Dark, QPalette.ColorRole.Button,
+                 QPalette.ColorRole.Highlight):
+        assert contrast_ratio(palette.text().color(), palette.color(role)) >= 4.5
+    assert contrast_ratio(colors.pin_active, colors.background) >= 3
+    assert contrast_ratio(colors.pin_active, colors.hover) >= 3
+    match = re.search(r'QPushButton\[primary="true"\], QPushButton:default\s*\{\s*background: (#[0-9a-fA-F]+); color: (#[0-9a-fA-F]+)', style)
+    assert match is not None
+    assert contrast_ratio(*match.groups()) >= 4.5
+
+
+def test_native_frame_contract():
+    from refracdraft.ui.win_frame import FRAME_STYLE, WS_CAPTION, WS_THICKFRAME, DWMWCP_ROUND, DWMWA_WINDOW_CORNER_PREFERENCE
+    assert FRAME_STYLE & WS_CAPTION == WS_CAPTION
+    assert FRAME_STYLE & WS_THICKFRAME
+    assert DWMWCP_ROUND == 2 and DWMWA_WINDOW_CORNER_PREFERENCE == 33

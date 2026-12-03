@@ -32,25 +32,29 @@ class CaptionColors:
     hover: QColor
     selected: QColor
     focus: QColor
+    pin_active: QColor
     close_hover: QColor
     close_pressed: QColor
     close_foreground: QColor
 
     @classmethod
-    def from_palette(cls, palette: QPalette, *, contrast: bool = False):
+    def from_palette(cls, palette: QPalette, *, contrast: bool = False, accent=None):
         # Copy explicit values before QSS can substitute the OS palette on children.
         bg = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Window)
         fg = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText)
         selected = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Highlight)
         focus = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.Accent)
         if contrast:
-            return cls(bg, fg, fg, selected, selected, focus, selected, selected,
+            return cls(bg, fg, fg, selected, selected, focus, focus, selected, selected,
                        palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.HighlightedText))
         dark = bg.lightness() < 128
         fluent = bg.name().lower() in ("#202020", "#f3f3f3")
         icon = QColor("#c4c4c4" if dark else "#505050") if fluent else QColor("#A8A49E" if dark else "#5B5853")
         hover = QColor("#3d3d3d" if dark else "#eaeaea") if fluent else palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.AlternateBase)
-        return cls(bg, fg, icon, hover, selected, focus,
+        from refracdraft.ui.fluent import readable_color
+        pin_active = QColor(readable_color(QColor(accent).name() if accent is not None else focus.name(),
+                                           (bg.name(), hover.name()), 3.0, fg.name()))
+        return cls(bg, fg, icon, hover, selected, focus, pin_active,
                    QColor("#BA3B2C"), QColor("#9E2D21"), QColor("#F9F5EE"))
 
 
@@ -105,7 +109,7 @@ class CaptionButton(QAbstractButton):
             if self.isDown() or self.underMouse():
                 bg = colors.hover
             if self.isChecked():
-                fg = colors.focus
+                fg = colors.pin_active
             elif self.isDown() or self.underMouse():
                 fg = colors.foreground
         elif self.isDown() or self.isChecked():
@@ -200,8 +204,8 @@ class CaptionBar(QWidget):
         self.sync_pin(pin_action.isChecked())
         self.press_pos = None
 
-    def set_theme(self, palette: QPalette, *, contrast: bool = False):
-        self.colors = CaptionColors.from_palette(palette, contrast=contrast)
+    def set_theme(self, palette: QPalette, *, contrast: bool = False, accent=None):
+        self.colors = CaptionColors.from_palette(palette, contrast=contrast, accent=accent)
         self.update()
         self.title.update()
         for button in self.buttons.values():

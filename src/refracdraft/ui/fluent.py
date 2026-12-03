@@ -62,35 +62,57 @@ def _mix(base: str, pigment: str, amount: float) -> str:
 
 
 def pigment_surfaces(theme: str, dark: bool) -> dict[str, str]:
-    """Role-specific surfaces; Paper and Fluent keep their established palettes."""
+    """Neutral large surfaces; small structural regions carry subtle pigment."""
     ramp = PIGMENT_RAMPS[theme]
     if dark:
         return {
-            "window": _mix("#13110F", ramp[950], 0.50),
-            "surface": _mix("#1E1C19", ramp[950], 0.48),
-            "workspace": _mix("#13110F", ramp[900], 0.26),
-            "header": _mix("#2B2925", ramp[900], 0.42),
-            "alternate": _mix("#24211E", ramp[950], 0.45),
-            "stroke": _mix("#423F3B", ramp[800], 0.30),
-            "grid": _mix("#423F3B", ramp[800], 0.20),
-            "control": _mix("#1E1C19", ramp[900], 0.24),
-            "control_stroke": _mix("#75726C", ramp[500], 0.25),
-            "hover": _mix("#2B2925", ramp[800], 0.36),
-            "pressed": _mix("#423F3B", ramp[700], 0.36),
+            "window": _mix("#13110F", ramp[950], 0.05),
+            "surface": "#1E1C19", "workspace": "#13110F",
+            "header": _mix("#2B2925", ramp[700], 0.12),
+            "alternate": "#24211E",
+            "stroke": _mix("#423F3B", ramp[800], 0.12),
+            "grid": _mix("#423F3B", ramp[800], 0.08),
+            "control": "#1E1C19",
+            "control_stroke": _mix("#75726C", ramp[500], 0.10),
+            "hover": _mix("#2B2925", ramp[800], 0.10),
+            "pressed": _mix("#423F3B", ramp[700], 0.12),
         }
     return {
-        "window": _mix("#F9F5EE", ramp[100], 0.42),
-        "surface": _mix("#EFEDE9", ramp[50], 0.60),
-        "workspace": _mix("#E5E1DD", ramp[100], 0.48),
-        "header": _mix("#E5E1DD", ramp[200], 0.42),
-        "alternate": _mix("#F4F1EB", ramp[50], 0.60),
-        "stroke": _mix("#D4D0CB", ramp[300], 0.30),
-        "grid": _mix("#D4D0CB", ramp[200], 0.32),
-        "control": _mix("#EFEDE9", ramp[50], 0.68),
-        "control_stroke": _mix("#A8A49E", ramp[500], 0.22),
-        "hover": _mix("#E5E1DD", ramp[100], 0.62),
-        "pressed": _mix("#D4D0CB", ramp[200], 0.55),
+        "window": _mix("#F9F5EE", ramp[200], 0.05),
+        "surface": "#EFEDE9", "workspace": "#E5E1DD",
+        "header": _mix("#E5E1DD", ramp[300], 0.12),
+        "alternate": "#F4F1EB",
+        "stroke": _mix("#D4D0CB", ramp[400], 0.12),
+        "grid": _mix("#D4D0CB", ramp[300], 0.08),
+        "control": "#EFEDE9",
+        "control_stroke": _mix("#A8A49E", ramp[500], 0.10),
+        "hover": _mix("#E5E1DD", ramp[200], 0.10),
+        "pressed": _mix("#D4D0CB", ramp[300], 0.12),
     }
+
+
+def contrast_ratio(a, b):
+    def lum(color):
+        rgb = QColor(color).getRgb()[:3]
+        channels = [v / 255 for v in rgb]
+        linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in channels]
+        return sum(v * k for v, k in zip(linear, (0.2126, 0.7152, 0.0722), strict=True))
+    lo, hi = sorted((lum(a), lum(b)))
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable_color(color, backgrounds, minimum, toward):
+    if all(contrast_ratio(color, bg) >= minimum for bg in backgrounds):
+        return color
+    for step in range(1, 101):
+        candidate = _mix(color, toward, step / 100)
+        if all(contrast_ratio(candidate, bg) >= minimum for bg in backgrounds):
+            return candidate
+    return toward
+
+
+def theme_accent(theme, dark):
+    return THEME_ACCENTS.get(theme, THEME_ACCENTS["paper"])[4 if dark else 0]
 
 
 def semantic_color(role: str, dark: bool) -> str:
@@ -175,6 +197,20 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
             stroke, grid = (surfaces[key] for key in ("stroke", "grid"))
             control, control_stroke = (surfaces[key] for key in ("control", "control_stroke"))
             hover, pressed = (surfaces[key] for key in ("hover", "pressed"))
+    # Preserve pigment hue whenever possible; use neutral high-contrast ink.
+    toward = "#EFEDE9" if dark else "#13110F"
+    focus = readable_color(focus, (window, surface, control), 3.0, toward)
+    muted = readable_color(muted, (window, surface, workspace, header, alternate, control), 4.5, toward)
+    secondary = readable_color(secondary, (window, surface, workspace, header, alternate, control), 4.5, toward)
+    # All normal, hover and pressed button fills must retain readable ink.
+    if min(contrast_ratio(on_accent, bg) for bg in (accent, accent_hover, accent_pressed)) < 4.5:
+        on_accent = max(("#13110F", "#FFFFFF"), key=lambda ink: min(
+            contrast_ratio(ink, bg) for bg in (accent, accent_hover, accent_pressed)))
+    accent_ink_target = "#FFFFFF" if on_accent == "#13110F" else "#13110F"
+    accent, accent_hover, accent_pressed = (
+        readable_color(bg, (on_accent,), 4.5, accent_ink_target)
+        for bg in (accent, accent_hover, accent_pressed)
+    )
     danger = semantic_color("danger", dark)
     success = semantic_color("success", dark)
     warning_bg = PIGMENT_RAMPS["gamboge"][900 if dark else 100]
