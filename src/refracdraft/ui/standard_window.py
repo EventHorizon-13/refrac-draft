@@ -115,7 +115,7 @@ from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 from refracdraft.ui.win_appearance import NativeTitleBarSync
 from refracdraft.ui.caption_bar import CaptionBar, native_resize_result
 from refracdraft.ui.win_frame import configure_native_frame, native_client_result
-from refracdraft.ui.fluent import theme_accent
+from refracdraft.ui.fluent import pin_accent
 
 
 @dataclass(frozen=True)
@@ -1397,7 +1397,7 @@ class StandardWindow(MainWindow):
         self.preview.setPalette(palette)
         self.setStyleSheet(stylesheet)
         if self.caption_bar is not None:
-            self.caption_bar.set_theme(palette, contrast=contrast, accent=theme_accent(
+            self.caption_bar.set_theme(palette, contrast=contrast, accent=pin_accent(
                 self._appearance_theme, palette.window().color().lightness() < 128))
             self.caption_bar.sync_pin(self.stay_on_top_action.isChecked())
         self._log_highlighter.error_color = palette.text().color() if contrast else QColor(

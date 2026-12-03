@@ -115,6 +115,14 @@ def theme_accent(theme, dark):
     return THEME_ACCENTS.get(theme, THEME_ACCENTS["paper"])[4 if dark else 0]
 
 
+def pin_accent(theme, dark):
+    """Use Fluent blue for achromatic accents so pin state is distinguishable."""
+    accent = theme_accent(theme, dark)
+    if QColor(accent).hsvSaturation() <= 24:
+        return theme_accent("fluent", dark)
+    return accent
+
+
 def semantic_color(role: str, dark: bool) -> str:
     pigment = {"danger": "cinnabar", "warning": "gamboge", "success": "malachite",
                "info": "prussian", "focus": "lapis", "tag": "mauve", "badge": "madder",

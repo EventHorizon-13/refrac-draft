@@ -106,11 +106,11 @@ def test_pigment_surfaces_are_distinct_and_readable(dark):
 @pytest.mark.parametrize("mode", ["light", "dark"])
 @pytest.mark.parametrize("theme", ["fluent", *PIGMENT_THEMES])
 def test_readable_ui_and_pin(mode, theme):
-    from refracdraft.ui.fluent import contrast_ratio, theme_accent
+    from refracdraft.ui.fluent import contrast_ratio, pin_accent
     from refracdraft.ui.caption_bar import CaptionColors
     import re
     palette, style = editor_theme(QPalette(), mode=mode, theme=theme)
-    colors = CaptionColors.from_palette(palette, accent=theme_accent(theme, mode == "dark"))
+    colors = CaptionColors.from_palette(palette, accent=pin_accent(theme, mode == "dark"))
     for role in (QPalette.ColorRole.Window, QPalette.ColorRole.Base,
                  QPalette.ColorRole.Dark, QPalette.ColorRole.Button,
                  QPalette.ColorRole.Highlight):
@@ -127,3 +127,18 @@ def test_native_frame_contract():
     assert FRAME_STYLE & WS_CAPTION == WS_CAPTION
     assert FRAME_STYLE & WS_THICKFRAME
     assert DWMWCP_ROUND == 2 and DWMWA_WINDOW_CORNER_PREFERENCE == 33
+
+
+@pytest.mark.parametrize("dark,blue", [(False, "#005fb8"), (True, "#60cdff")])
+def test_pin_blue_fallback_only_for_neutral_theme(dark, blue):
+    from refracdraft.ui.fluent import pin_accent, theme_accent, contrast_ratio
+    from refracdraft.ui.caption_bar import CaptionColors
+    assert pin_accent("paper", dark) == blue
+    for theme in ("fluent", *PIGMENT_RAMPS):
+        assert pin_accent(theme, dark) == theme_accent(theme, dark)
+    palette, _ = editor_theme(QPalette(), mode="dark" if dark else "light", theme="paper")
+    colors = CaptionColors.from_palette(palette, accent=pin_accent("paper", dark))
+    assert colors.pin_active == QColor(blue)
+    assert colors.pin_active != colors.icon
+    assert contrast_ratio(colors.pin_active, colors.background) >= 4.5
+    assert palette.color(QPalette.ColorRole.Window) == QColor("#13110F" if dark else "#F9F5EE")
