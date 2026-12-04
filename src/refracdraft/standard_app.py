@@ -182,7 +182,7 @@ def main() -> None:
         Thread(target=cleanup_update, args=tuple(sys.argv[2:]), daemon=True).start()
         sys.argv = sys.argv[:1]
     from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt
-    from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QInputMethodEvent, QKeyEvent, QMouseEvent, QPainter, QPalette, QWheelEvent
+    from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QInputMethodEvent, QKeyEvent, QMouseEvent, QPainter, QPalette, QPixmap, QWheelEvent
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOptionViewItem, QWidget
 
@@ -208,7 +208,19 @@ def main() -> None:
     from refracdraft.ui.board_face_dialog import BoardFaceDialog
     from refracdraft.ui.standard_window import COLUMN_INDEX, PROFILE_COLUMN, OperationProgress, StandardWindow
 
-    app.setWindowIcon(QIcon(str(resource_path("assets/RefracDraft.png"))))
+    approved_icon = resource_path("assets/RefracDraft-standard.webp")
+    if approved_icon.is_file():
+        from io import BytesIO
+        from PIL import Image
+        with Image.open(approved_icon) as source:
+            image_bytes = BytesIO()
+            source.convert("RGBA").resize((256, 256), Image.Resampling.LANCZOS).save(image_bytes, format="PNG")
+        icon_pixmap = QPixmap()
+        if not icon_pixmap.loadFromData(image_bytes.getvalue(), "PNG"):
+            raise ValueError("无法加载模块加工图生成器图标")
+        app.setWindowIcon(QIcon(icon_pixmap))
+    else:
+        app.setWindowIcon(QIcon(str(resource_path("assets/RefracDraft.png"))))
     app_font_path = resource_path("assets/fonts/SourceHanSansSC-Regular.otf")
     fallback_families = []
     if app_font_path.is_file():
