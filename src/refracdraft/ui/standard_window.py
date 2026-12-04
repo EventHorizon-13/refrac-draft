@@ -15,7 +15,7 @@ import re
 import sys
 
 from PySide6.QtCore import (
-    QByteArray, QEvent, QEventLoop, QItemSelectionModel, QPersistentModelIndex, QPointF, QRect,
+    QByteArray, QEvent, QEventLoop, QIODevice, QItemSelectionModel, QLockFile, QPersistentModelIndex, QPointF, QRect, QSaveFile,
     QRegularExpression, QSettings, QSignalBlocker, QSize, QStandardPaths, QTimer, Qt, QUrl, Signal,
 )
 from PySide6.QtGui import (
@@ -61,6 +61,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QMenu,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
@@ -107,6 +108,8 @@ from refracdraft.standard_sheet import (
     row_values_from_models, standard_board_face_bounds, standard_taper_geometry, standard_taper_label,
 )
 from refracdraft.ui.about import AboutDialog
+from refracdraft.ui.window_state import remember_dialog
+from refracdraft.importers.excel import import_project_xlsx
 from refracdraft.ui.board_face_dialog import BoardFaceDialog
 from refracdraft.ui.fluent import (
     APPEARANCE_MODES, THEME_NAMES, command_icon, editor_theme, windows_contrast_enabled,
@@ -1031,6 +1034,10 @@ class StandardWindow(MainWindow):
         self._full_window_active = False
         self._full_window_layout_state: dict[str, object] | None = None
         self._settings = QSettings("EventHorizon", "RefracDraft Standard")
+        self._recovery_enabled = False
+        self._recovery_lock = None
+        self._recovery_last_data = None
+        self._allow_discard_on_close = False
         self._appearance_mode = self._settings.value("appearance/mode", "system", type=str)
         self._appearance_theme = self._settings.value("appearance/theme", "paper", type=str)
         if self._appearance_mode not in APPEARANCE_MODES:
@@ -1080,10 +1087,15 @@ class StandardWindow(MainWindow):
         split = self._settings.value("window/output_splitter", QByteArray())
         if isinstance(split, QByteArray) and not split.isEmpty():
             self.output_splitter.restoreState(split)
+        main_split = self._settings.value("window/main_splitter", QByteArray())
+        if isinstance(main_split, QByteArray) and not main_split.isEmpty():
+            self.main_splitter.restoreState(main_split)
         self.stay_on_top_action.setChecked(self._settings.value("window/stay_on_top", False, type=bool))
         self.setWindowTitle(f"模块加工图生成器 · v{app_version()}")
         self.statusBar().showMessage("拖动选区右下角可批量填充。")
         self._append_log(f"模块加工图生成器 v{app_version()} 已启动")
+        if "--smoke-test" not in sys.argv:
+            QTimer.singleShot(0, self._start_recovery)
 
     def _build_ui(self) -> None:
         self.setObjectName("standardWindow")
@@ -1109,6 +1121,14 @@ class StandardWindow(MainWindow):
             action.triggered.connect(callback)
             toolbar.addAction(action)
             self._command_icons[icon] = action
+            if icon == "open":
+                self.recent_menu = QMenu(self)
+                self.recent_menu.setToolTipsVisible(True)
+                self.recent_menu.aboutToShow.connect(self._refresh_recent_menu)
+                button = toolbar.widgetForAction(action)
+                if isinstance(button, QToolButton):
+                    button.setMenu(self.recent_menu)
+                    button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
         toolbar.addSeparator()
         self.undo_action = QAction("撤销", self)
         self.undo_action.setShortcut(QKeySequence("Ctrl+Z"))
@@ -1207,6 +1227,8 @@ class StandardWindow(MainWindow):
         table.currentCellChanged.connect(self._current_cell_changed)
         table.cellClicked.connect(self._locate_module_from_table)
         table.horizontalHeaderItem(COLUMN_INDEX["module_id"]).setToolTip("选中任意参数单元格可定位到对应模块")
+        table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        table.customContextMenuRequested.connect(self._module_context_menu)
         table.changed.connect(self._table_bulk_changed)
         table.rowsRequired.connect(self._ensure_row_count)
         parameter_layout.addWidget(table)
@@ -1626,6 +1648,7 @@ class StandardWindow(MainWindow):
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+        remember_dialog(dialog, "title_block")
         refresh = False
         if dialog.exec() == QDialog.DialogCode.Accepted:
             updated = {key: value for key, value in fields.items() if key not in TITLE_BLOCK_FIELDS}
@@ -1707,6 +1730,7 @@ class StandardWindow(MainWindow):
         theme.currentIndexChanged.connect(preview_appearance)
         dialog.setPalette(self.palette())
         dialog.setStyleSheet(self.styleSheet())
+        remember_dialog(dialog, "appearance")
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._settings.setValue("appearance/mode", self._appearance_mode)
             self._settings.setValue("appearance/theme", self._appearance_theme)
@@ -1760,6 +1784,14 @@ class StandardWindow(MainWindow):
             self._mark_preview_stale()
 
     def closeEvent(self, event) -> None:
+        if ("--smoke-test" not in sys.argv and not self._allow_discard_on_close
+                and not self._confirm_unsaved("关闭项目")):
+            event.ignore()
+            return
+        self._clear_recovery()
+        if self._recovery_lock is not None:
+            self._recovery_lock.unlock()
+            self._recovery_enabled = False
         if self._full_window_active:
             self._exit_preview_full_window()
         self._reset_preview_pdf()
@@ -1769,6 +1801,7 @@ class StandardWindow(MainWindow):
         self._save_output_settings()
         self._settings.setValue("window/geometry", self.saveGeometry())
         self._settings.setValue("window/output_splitter", self.output_splitter.saveState())
+        self._settings.setValue("window/main_splitter", self.main_splitter.saveState())
         super().closeEvent(event)
 
     def _filename_stem(self) -> str:
@@ -1911,6 +1944,7 @@ class StandardWindow(MainWindow):
             return
         base = self._row_bases[row]
         dialog = BoardFaceDialog(module, base.profile, self)
+        remember_dialog(dialog, "board_face")
         if dialog.exec() == QDialog.DialogCode.Accepted and dialog.profile != base.profile:
             self._row_bases[row] = replace(base, profile=dialog.profile)
             self._set_profile_button(button, dialog.profile)
@@ -1979,6 +2013,58 @@ class StandardWindow(MainWindow):
         table.setCurrentCell(row, 0)
         self._record_history()
         return row
+
+    def _selected_module_rows(self):
+        table = self.parameter_table
+        rows = sorted({index.row() for index in table.selectedIndexes()})
+        return rows or ([table.currentRow()] if table.currentRow() >= 0 else [])
+
+    def _module_context_menu(self, position):
+        table = self.parameter_table
+        index = table.indexAt(position)
+        if index.isValid() and index.row() not in self._selected_module_rows():
+            table.setCurrentCell(index.row(), index.column(),
+                                 QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        rows = self._selected_module_rows()
+        if not rows:
+            return
+        menu = QMenu(table)
+        menu.addAction("复制模块", lambda: self._insert_module_rows(rows, rows[-1] + 1))
+        menu.addAction("上方插入模块", lambda: self._insert_module_rows([rows[0]], rows[0]))
+        menu.addAction("下方插入模块", lambda: self._insert_module_rows([rows[-1]], rows[-1] + 1))
+        menu.addSeparator()
+        menu.addAction("删除模块", self._remove_selected_module)
+        menu.exec(table.viewport().mapToGlobal(position))
+        menu.deleteLater()
+
+    def _insert_module_rows(self, sources, target):
+        table = self.parameter_table
+        valid = [row for row in sources if 0 <= row < table.rowCount()]
+        if not valid:
+            return
+        used = {str(self._sheet_values(row)["module_id"]) for row in range(table.rowCount())}
+        copies = []
+        for row in valid:
+            values = self._sheet_values(row)
+            values["module_id"] = self._next_unique_module_id(str(values["module_id"]) or "M1", used)
+            used.add(str(values["module_id"]))
+            old = self._row_bases[row]
+            copies.append((values, RowBase(profile=old.profile, automatic_fallback=old.automatic_fallback)))
+        self._updating_table = True
+        with QSignalBlocker(table):
+            try:
+                for offset, (values, base) in enumerate(copies):
+                    row = target + offset
+                    table.insertRow(row)
+                    self._row_bases.insert(row, base)
+                    self._write_row(row, values, base.profile)
+            finally:
+                self._updating_table = False
+        self._update_row_count()
+        self._update_conditional_states()
+        table.clearSelection()
+        table.setCurrentCell(target, 0)
+        self._record_history()
 
     def _ensure_row_count(self, extra: int) -> None:
         for _ in range(max(0, int(extra))):
@@ -2398,39 +2484,197 @@ class StandardWindow(MainWindow):
     def _project_snapshot(self):
         return self._capture_table_state(), self.project.metadata.model_dump_json()
 
+    def _confirm_unsaved(self, title):
+        if self._project_snapshot() == self._saved_snapshot:
+            return True
+        choice = QMessageBox.question(
+            self, title, "当前项目有未保存的修改，是否先保存？",
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+        return choice == QMessageBox.StandardButton.Discard or (
+            choice == QMessageBox.StandardButton.Save and self.save_json())
+
+    def _recent_paths(self):
+        value = self._settings.value("projects/recent", [], type=list)
+        return [str(path) for path in value if path]
+
+    def _remember_project(self, path):
+        path = str(Path(path).resolve())
+        others = [p for p in self._recent_paths() if Path(p) != Path(path)]
+        self._settings.setValue("projects/recent", [path, *others][:10])
+
+    def _refresh_recent_menu(self):
+        self.recent_menu.clear()
+        paths = self._recent_paths()
+        if not paths:
+            self.recent_menu.addAction("暂无最近项目").setEnabled(False)
+            return
+        for path in paths:
+            item = self.recent_menu.addAction(Path(path).name.replace("&", "&&"))
+            item.setToolTip(path)
+            item.setEnabled(Path(path).is_file())
+            item.triggered.connect(lambda _checked=False, p=path: self._open_recent_project(p))
+        self.recent_menu.addSeparator()
+        self.recent_menu.addAction("清空最近记录", lambda: self._settings.remove("projects/recent"))
+
+    def _open_recent_project(self, path):
+        try:
+            project = Project.model_validate_json(Path(path).read_text(encoding="utf-8"))
+            ensure_standard_project(project)
+        except Exception as exc:
+            QMessageBox.critical(self, "打开失败", str(exc))
+            return
+        if not self._confirm_unsaved("打开项目"):
+            return
+        self.project = project
+        self._populate_tables()
+        self.output_directory_edit.setText(str(Path(path).parent))
+        self.output_filename_edit.setText(Path(path).stem)
+        self._saved_snapshot = self._project_snapshot()
+        self._clear_recovery()
+        self._remember_project(path)
+        self._append_log(f"已打开项目 · {self.parameter_table.rowCount()} 个模块")
+
     def save_json(self):
         if super().save_json():
             self._saved_snapshot = self._project_snapshot()
+            self._clear_recovery()
+            self._remember_project(self._project_save_path())
             self._append_log("项目 JSON 已保存")
             return True
         return False
 
     def open_json(self):
-        previous = self.project
-        super().open_json()
-        if self.project is not previous:
-            self._saved_snapshot = self._project_snapshot()
-            self._append_log(f"已打开项目 · {self.parameter_table.rowCount()} 个模块")
+        path, _ = QFileDialog.getOpenFileName(self, "打开项目", "", "项目文件 (*.json)")
+        if path:
+            self._open_recent_project(path)
 
     def import_excel(self):
-        previous = self.project
-        super().import_excel()
-        if self.project is not previous:
-            self._apply_remembered_title_fields()
-            self._saved_snapshot = None
-            self._append_log(f"已导入 Excel · {self.parameter_table.rowCount()} 个模块")
+        path, _ = QFileDialog.getOpenFileName(self, "导入 Excel", "", "Excel 工作簿 (*.xlsx *.xlsm)")
+        if not path:
+            return
+        try:
+            project = import_project_xlsx(path)
+            ensure_standard_project(project)
+        except Exception as exc:
+            QMessageBox.critical(self, "导入失败", str(exc))
+            return
+        if not self._confirm_unsaved("导入 Excel"):
+            return
+        self.project = project
+        self._populate_tables()
+        self._apply_remembered_title_fields()
+        self._saved_snapshot = None
+        self._clear_recovery()
+        self._write_recovery()
+        self._append_log(f"已导入 Excel · {self.parameter_table.rowCount()} 个模块")
+
+    def _start_recovery(self):
+        directory = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            self._recovery_path = directory / "project-recovery.json"
+            self._recovery_lock = QLockFile(str(directory / "project-recovery.lock"))
+            self._recovery_lock.setStaleLockTime(0)
+            if not self._recovery_lock.tryLock(0):
+                self._recovery_lock = None
+                self._append_log("其他实例正在使用项目恢复功能，本窗口不覆盖其恢复文件。")
+                return
+            if self._recovery_path.is_file():
+                choice = QMessageBox.question(
+                    self, "恢复未保存项目", "发现上次未正常退出时的项目记录，是否恢复？",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Yes,
+                )
+                if choice == QMessageBox.StandardButton.Cancel:
+                    self._append_log("已保留上次恢复文件，本次不覆盖。")
+                    return
+                if choice == QMessageBox.StandardButton.Yes:
+                    self._restore_recovery()
+                else:
+                    self._recovery_path.unlink()
+            self._recovery_enabled = True
+            self._recovery_timer = QTimer(self)
+            self._recovery_timer.setInterval(15000)
+            self._recovery_timer.timeout.connect(self._write_recovery)
+            self._recovery_timer.start()
+            self._write_recovery()
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            self._append_log(f"项目恢复暂不可用，原恢复记录保留：{exc}", error=True)
+
+    def _recovery_payload(self):
+        state = self._capture_table_state()
+        bases = []
+        for base in state.bases:
+            bases.append({
+                "models": [model.model_dump(mode="json") if model is not None else None for model in base.models],
+                "profile": base.profile.model_dump(mode="json") if base.profile is not None else None,
+                "automatic_fallback": base.automatic_fallback,
+            })
+        return {
+            "schema": 1, "rows": state.rows, "bases": bases,
+            "metadata": self.project.metadata.model_dump(mode="json"),
+            "directory": self.output_directory_edit.text(),
+            "filename": self.output_filename_edit.text(),
+            "print_filename": self._print_filename,
+        }
+
+    def _write_recovery(self):
+        if not self._recovery_enabled or self._updating_table:
+            return
+        if self._project_snapshot() == self._saved_snapshot:
+            self._clear_recovery()
+            return
+        try:
+            data = json.dumps(self._recovery_payload(), ensure_ascii=False).encode("utf-8")
+            if data == self._recovery_last_data:
+                return
+            file = QSaveFile(str(self._recovery_path))
+            if not file.open(QIODevice.OpenModeFlag.WriteOnly):
+                raise OSError(file.errorString())
+            if file.write(data) != len(data):
+                file.cancelWriting()
+                raise OSError(file.errorString())
+            if not file.commit():
+                raise OSError(file.errorString())
+            self._recovery_last_data = data
+        except (OSError, ValueError, TypeError) as exc:
+            self._append_log(f"自动恢复记录写入失败：{exc}", error=True)
+
+    def _clear_recovery(self):
+        if not self._recovery_enabled:
+            return
+        try:
+            self._recovery_path.unlink(missing_ok=True)
+            self._recovery_last_data = None
+        except OSError as exc:
+            self._append_log(f"清理恢复记录失败：{exc}", error=True)
+
+    def _restore_recovery(self):
+        data = json.loads(self._recovery_path.read_text(encoding="utf-8"))
+        if data.get("schema") != 1 or not data["rows"] or len(data["rows"]) != len(data["bases"]):
+            raise ValueError("恢复文件格式无效")
+        bases = []
+        for raw in data["bases"]:
+            models = tuple(cls.model_validate(value) if value is not None else None
+                           for cls, value in zip((ModuleParameters, BoardParameters, AnchorParameters), raw["models"], strict=True))
+            profile = BoardFaceProfile.model_validate(raw["profile"]) if raw["profile"] is not None else None
+            bases.append(RowBase(models, profile, raw["automatic_fallback"]))
+        project = Project.model_validate({"metadata": data["metadata"]})
+        state = TableState(tuple(data["rows"]), tuple(bases))
+        self.project = project
+        self._restore_table_state(state)
+        self.output_directory_edit.setText(data["directory"])
+        self.output_filename_edit.setText(data["filename"])
+        self._print_filename = bool(data["print_filename"])
+        self._reset_history()
+        self._saved_snapshot = None
+        self._append_log("已恢复未保存项目，请核对后保存。")
 
     def new_project(self) -> None:
-        if self._project_snapshot() != self._saved_snapshot:
-            choice = QMessageBox.question(
-                self, "新建项目", "当前项目有未保存的修改，是否先保存？",
-                QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
-                QMessageBox.StandardButton.Save,
-            )
-            if choice == QMessageBox.StandardButton.Cancel:
-                return
-            if choice == QMessageBox.StandardButton.Save and not self.save_json():
-                return
+        if not self._confirm_unsaved("新建项目"):
+            return
         self.project = Project()
         self._apply_remembered_title_fields()
         self.drawing_document = None
@@ -2445,6 +2689,7 @@ class StandardWindow(MainWindow):
         self._add_module()
         self._reset_history()
         self._saved_snapshot = self._project_snapshot()
+        self._clear_recovery()
         self._append_log("已新建项目")
 
     def _build_project_row(self, row: int) -> tuple[ModuleParameters, BoardParameters, AnchorParameters]:
@@ -2704,6 +2949,8 @@ class StandardWindow(MainWindow):
                         rollback.callback(target.unlink, missing_ok=True)
                 rollback.pop_all()
         self._saved_snapshot = self._project_snapshot()
+        self._clear_recovery()
+        self._remember_project(path.with_suffix(".json"))
 
     def _offer_open_export(self, path: Path, *, directory: bool = False) -> None:
         """Offer to open the actual exported file or its working directory."""
@@ -2832,6 +3079,7 @@ class StandardWindow(MainWindow):
 
             _run_background(progress, work)
             self._saved_snapshot = self._project_snapshot()
+            self._clear_recovery()
             progress.finish("完整项目已导出")
             self.statusBar().showMessage(f"完整项目已导出到：{path.parent}")
             self._append_log(f"完整项目已导出到：{path.parent}")

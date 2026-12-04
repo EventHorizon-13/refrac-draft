@@ -83,7 +83,7 @@ class AboutDialog(QDialog):
         license_label = QLabel("软件许可：MIT")
         license_label.setProperty("role", "secondary")
         layout.addWidget(license_label)
-        copyright_label = QLabel("© 2026 RefracDraft contributors")
+        copyright_label = QLabel("© 2026 EventHorizon-13")
         copyright_label.setProperty("role", "secondary")
         layout.addWidget(copyright_label)
         links = QHBoxLayout()
@@ -251,6 +251,8 @@ class AboutDialog(QDialog):
                     return
             self.status.setText("正在启动更新程序…")
             start_installer(stage)
+            if window is not None and hasattr(window, "_allow_discard_on_close"):
+                window._allow_discard_on_close = True
         except Exception as exc:
             shutil.rmtree(stage.parent, ignore_errors=True)
             self.progress.hide()
