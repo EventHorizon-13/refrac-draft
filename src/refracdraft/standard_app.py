@@ -822,6 +822,23 @@ def main() -> None:
                 or window._cell_text(row, "hose_spec") != "32"
             ):
                 raise ValueError("锚固件材质、螺栓、插针或胶管未按 B2 示例载入")
+            from PySide6.QtGui import QFontMetrics
+            from refracdraft.ui.standard_window import _cell_text_rect, _preset_button_rect
+            for key, samples in (("anchor_material", ("201", "304", "309", "310")),
+                                 ("thread_spec", ("M8", "M10")), ("pin_diameter_mm", ("5", "6", "8")),
+                                 ("hose_spec", ("25", "32"))):
+                column = COLUMN_INDEX[key]
+                cell_rect = QRect(0, 0, table.columnWidth(column) - 1, 28)
+                text_rect = _cell_text_rect(cell_rect, True)
+                if text_rect.right() >= _preset_button_rect(cell_rect).left():
+                    raise ValueError(f"{key} 的文字与下拉箭头重叠")
+                for italic in (False, True):
+                    font = QFont(table.font())
+                    font.setItalic(italic)
+                    metrics = QFontMetrics(font)
+                    for value in samples:
+                        if metrics.horizontalAdvance(value) > text_rect.width():
+                            raise ValueError(f"{key} 的预设值 {value} 显示不完整")
             if table.item(row, COLUMN_INDEX["anchor_enabled"]).text():
                 raise ValueError("锚固件复选框仍显示是/否文字")
             headers = [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]

@@ -142,9 +142,9 @@ COLUMN_INDEX = {spec.key: index for index, spec in enumerate(COLUMN_SPECS)}
 COMPACT_COLUMN_WIDTHS = {
     "density_kg_m3": 44, "production_quantity": 42, "taper_enabled": 46,
     "board_exists": 40, "show_upper_board": 48, "show_lower_board": 48,
-    "anchor_enabled": 48, "anchor_material": 54, "anchor_position_mm": 70,
-    "anchor_count": 58, "anchor_length_mm": 64, "thread_spec": 52,
-    "pin_diameter_mm": 47, "hose_spec": 47, "bolt_exposure_mm": 88,
+    "anchor_enabled": 48, "anchor_material": 64, "anchor_position_mm": 70,
+    "anchor_count": 58, "anchor_length_mm": 64, "thread_spec": 64,
+    "pin_diameter_mm": 56, "hose_spec": 58, "bolt_exposure_mm": 88,
 }
 PROFILE_COLUMN = len(COLUMN_SPECS)
 COLUMN_BY_KEY = {spec.key: spec for spec in COLUMN_SPECS}
@@ -229,14 +229,14 @@ class OperationProgress(QDialog):
 
 
 def _preset_button_rect(cell_rect: QRect) -> QRect:
-    return QRect(cell_rect.right() - 15, cell_rect.top(), 16, cell_rect.height())
+    return QRect(cell_rect.right() - 11, cell_rect.top(), 12, cell_rect.height())
 
 
 def _cell_text_rect(cell_rect: QRect, has_options: bool, *, left_aligned: bool = False) -> QRect:
     """Identical display geometry in normal/selected states; centered dropdown text."""
     rect = cell_rect.adjusted(4, 0, -4, 0)
     if has_options:
-        right = min(rect.right(), _preset_button_rect(cell_rect).left() - 2)
+        right = min(rect.right(), _preset_button_rect(cell_rect).left() - 1)
         rect.setRight(right)
         if not left_aligned:
             # Reserve the same space on both sides to center within the whole cell.
@@ -551,7 +551,7 @@ class ParameterDelegate(QStyledItemDelegate):
         if spec.options:
             button = QStyleOption()
             button.initFrom(self.parent())
-            button.rect = _preset_button_rect(option.rect).adjusted(4, 0, -4, 0)
+            button.rect = _preset_button_rect(option.rect).adjusted(2, 0, -2, 0)
             self.parent().style().drawPrimitive(
                 QStyle.PrimitiveElement.PE_IndicatorArrowDown, button, painter, self.parent()
             )
