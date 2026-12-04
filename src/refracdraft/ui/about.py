@@ -4,7 +4,7 @@ import shutil
 from threading import Event
 from time import monotonic
 
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QEvent, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QLayout,
                                QProgressBar, QPushButton, QVBoxLayout)
@@ -42,7 +42,6 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
         self.setWindowTitle("关于")
-        self.setFixedWidth(460)
         self.worker = None
         self.release = None
         self._download_started = 0.0
@@ -50,7 +49,7 @@ class AboutDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 16)
         layout.setSpacing(9)
-        layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         title = QLabel("模块加工图生成器")
         title.setObjectName("aboutTitle")
         font = title.font()
@@ -153,6 +152,25 @@ class AboutDialog(QDialog):
         layout.addLayout(actions)
         self.setProperty("detailDialogTheme", True)
         self.apply_theme()
+        self.setFixedWidth(460)
+        self._auto_height_ready = True
+        self._fit_height()
+
+    def _fit_height(self):
+        layout = self.layout()
+        layout.activate()
+        height = layout.totalHeightForWidth(self.width())
+        if height < 0:
+            height = layout.sizeHint().height()
+        height = max(height, layout.minimumSize().height())
+        if self.minimumHeight() != height or self.maximumHeight() != height:
+            self.setFixedHeight(height)
+
+    def event(self, event):
+        handled = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest and getattr(self, "_auto_height_ready", False):
+            self._fit_height()
+        return handled
 
     def apply_theme(self):
         palette = apply_detail_dialog_theme(self) or self.palette()
@@ -238,7 +256,7 @@ class AboutDialog(QDialog):
             self.status.setText(f'发现新版本 v{result.version}（{result.size / 1024 / 1024:.1f} MB） · <a href="{RELEASES_URL}/tag/{result.tag}">版本发布页</a>')
             self.download.setText("下载并更新" if can_install() else "下载新版本")
             self.download.show()
-            self.adjustSize()
+            self._fit_height()
             return
 
         stage = result

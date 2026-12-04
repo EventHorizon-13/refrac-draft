@@ -361,6 +361,23 @@ def main() -> None:
                             else:
                                 opener.assert_not_called()
             about = AboutDialog(window)
+            about.show()
+            app.processEvents()
+            compact_height = about.height()
+            if about.width() != 460 or about.minimumWidth() != 460 or about.maximumWidth() != 460:
+                raise ValueError("关于窗口默认宽度不是 460 px")
+            about.status.setText("发现新版本，正在下载更新包…")
+            about.status.show()
+            about.progress.show()
+            app.processEvents()
+            if about.width() != 460 or about.height() <= compact_height:
+                raise ValueError("关于窗口未保持宽度并随更新状态展开")
+            about.status.hide()
+            about.progress.hide()
+            app.processEvents()
+            if about.width() != 460 or about.height() != compact_height:
+                raise ValueError("关于窗口未恢复紧凑高度")
+            about.hide()
             if not window.windowTitle().startswith("模块加工图生成器 · v") or "RefracDraft" in window.windowTitle():
                 raise ValueError("主窗口标题仍包含英文产品名")
             title_label = about.findChild(QLabel, "aboutTitle")
