@@ -369,8 +369,12 @@ def main() -> None:
             from refracdraft.ui.components import ComponentsDialog
             if not isinstance(about.components, QLabel) or 'href="components"' not in about.components.text() or "组件与许可" not in about.components.text():
                 raise ValueError("关于窗口缺少组件与许可文字链接")
-            if not isinstance(about.project_link, QLabel) or "项目主页" not in about.project_link.text():
-                raise ValueError("项目主页不是文字链接")
+            if not isinstance(about.project_link, QPushButton) or about.project_link.text() != "项目主页":
+                raise ValueError("关于窗口缺少项目主页按钮")
+            if "https://github.com/EventHorizon-13" not in about.contributor_link.text():
+                raise ValueError("关于窗口缺少主要贡献者个人主页链接")
+            if about.findChild(QLabel, "aboutDescription") is None:
+                raise ValueError("关于窗口缺少软件说明")
             components = ComponentsDialog(about)
             if components.windowTitle() != "组件与许可" or components.components.count() < 3:
                 raise ValueError("组件与许可独立页面缺少组件")
@@ -379,6 +383,19 @@ def main() -> None:
                 raise ValueError("组件与许可缺少中文说明或许可原文")
             if license_body.index("中文许可说明") >= license_body.index("许可原文"):
                 raise ValueError("中文许可说明未排列在原文之前")
+            for index, record in enumerate(components.records):
+                if record["name"] == "SHX PDF 渲染组件":
+                    components.components.setCurrentRow(index)
+                    shx_body = components.details.toPlainText()
+                    if not all(term in shx_body for term in ("MLightCAD", "0BSD", "Node.js", "中文许可说明", "许可原文")):
+                        raise ValueError("SHX PDF 渲染组件缺少中文许可说明")
+                    if "未识别出可安全概述" in shx_body:
+                        raise ValueError("SHX PDF 渲染组件仍使用未知许可提示")
+                    components.components.setCurrentRow(0)
+                    break
+            else:
+                if getattr(sys, "frozen", False):
+                    raise ValueError("正式版缺少 SHX PDF 渲染组件许可记录")
             if components.component_title.text() != "模块加工图生成器":
                 raise ValueError("组件详情未显示独立软件标题")
             if components.component_title.font().pointSizeF() <= components.details.font().pointSizeF():

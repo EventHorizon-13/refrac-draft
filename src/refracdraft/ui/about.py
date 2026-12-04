@@ -6,10 +6,10 @@ from time import monotonic
 
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QVBoxLayout)
 
-from refracdraft.release import PROJECT_URL, RELEASES_URL, app_version, build_time_display
+from refracdraft.release import PROJECT_URL, app_version, build_time_display
 from refracdraft.ui.components import ComponentsDialog
 from refracdraft.ui.fluent import apply_detail_dialog_theme, pin_accent, readable_color
 from refracdraft.updater import Cancelled, can_install, check_latest, download_and_stage, fetch_release_notes, start_installer
@@ -46,48 +46,77 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
         self.setWindowTitle("关于")
-        self.setMinimumWidth(390)
+        self.setMinimumWidth(430)
+        self.resize(460, 285)
         self.worker = None
         self.release = None
         self._download_started = 0.0
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(6)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(11)
         title = QLabel("模块加工图生成器")
         title.setObjectName("aboutTitle")
         font = title.font()
         font.setBold(True)
-        font.setPointSize(font.pointSize() + 3)
+        if font.pointSizeF() > 0:
+            font.setPointSizeF(max(15.0, font.pointSizeF() + 4.0))
+        else:
+            font.setPixelSize(max(20, font.pixelSize() + 5))
         title.setFont(font)
         header = QHBoxLayout()
-        icon = QLabel()
-        icon.setPixmap(QApplication.windowIcon().pixmap(48, 48))
-        header.addWidget(icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        header.setSpacing(14)
         title_box = QVBoxLayout()
-        title_box.setSpacing(3)
+        title_box.setSpacing(4)
         title_box.addWidget(title)
-        version_label = QLabel(f"版本 v{app_version()} · Windows x64 便携版")
+        version_label = QLabel(f"v{app_version()} · Windows x64 便携版")
         version_label.setObjectName("versionLabel")
         version_label.setProperty("role", "secondary")
         title_box.addWidget(version_label)
         header.addLayout(title_box, 1)
+        icon = QLabel()
+        icon.setObjectName("aboutIcon")
+        icon.setPixmap(QApplication.windowIcon().pixmap(64, 64))
+        header.addWidget(icon, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(header)
-        developer = QLabel("开发者：EventHorizon-13")
-        developer.setProperty("role", "secondary")
-        layout.addWidget(developer)
-        build_label = QLabel(f"编译时间 {build_time_display() or '未记录'}")
+
+        description = QLabel("使用 Python 编写的开源参数化陶瓷纤维模块加工图生成器，采用 MIT 许可证发布。")
+        description.setObjectName("aboutDescription")
+        description.setWordWrap(True)
+        description.setProperty("role", "secondary")
+        layout.addWidget(description)
+
+        def separator():
+            line = QFrame()
+            line.setFrameShape(QFrame.Shape.HLine)
+            line.setFrameShadow(QFrame.Shadow.Plain)
+            line.setFixedHeight(1)
+            return line
+
+        layout.addWidget(separator())
+        info = QGridLayout()
+        info.setHorizontalSpacing(10)
+        info.setVerticalSpacing(7)
+        info.setColumnStretch(1, 1)
+        contributor_caption = QLabel("主要贡献：")
+        contributor_caption.setProperty("role", "secondary")
+        info.addWidget(contributor_caption, 0, 0)
+        self.contributor_link = QLabel()
+        self.contributor_link.setObjectName("contributorLink")
+        self.contributor_link.setTextFormat(Qt.TextFormat.RichText)
+        self.contributor_link.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
+                                                       Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.contributor_link.setOpenExternalLinks(True)
+        self.contributor_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        info.addWidget(self.contributor_link, 0, 1)
+        build_caption = QLabel("编译时间：")
+        build_caption.setProperty("role", "secondary")
+        info.addWidget(build_caption, 1, 0)
+        build_label = QLabel(build_time_display() or "未记录")
         build_label.setObjectName("buildTimeLabel")
-        build_label.setProperty("role", "secondary")
-        layout.addWidget(build_label)
-        license_label = QLabel("软件许可：MIT")
-        license_label.setProperty("role", "secondary")
-        layout.addWidget(license_label)
-        copyright_label = QLabel("© 2026 EventHorizon-13")
-        copyright_label.setProperty("role", "secondary")
-        layout.addWidget(copyright_label)
-        links = QHBoxLayout()
-        links.setSpacing(14)
+        info.addWidget(build_label, 1, 1)
+        layout.addLayout(info)
+
         self.components = QLabel()
         self.components.setObjectName("componentsLink")
         self.components.setTextFormat(Qt.TextFormat.RichText)
@@ -95,21 +124,12 @@ class AboutDialog(QDialog):
                                                 Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         self.components.linkActivated.connect(lambda _href: self._show_components())
         self.components.setCursor(Qt.CursorShape.PointingHandCursor)
-        links.addWidget(self.components)
-        self.project_link = QLabel()
-        self.project_link.setObjectName("projectLink")
-        self.project_link.setTextFormat(Qt.TextFormat.RichText)
-        self.project_link.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
-                                                  Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
-        self.project_link.setOpenExternalLinks(True)
-        self.project_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        links.addWidget(self.project_link)
-        links.addStretch()
-        layout.addLayout(links)
+        layout.addWidget(self.components)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setOpenExternalLinks(True)
+        self.status.hide()
         layout.addWidget(self.status)
         self.release_notes = QPlainTextEdit()
         self.release_notes.setObjectName("releaseNotes")
@@ -121,6 +141,8 @@ class AboutDialog(QDialog):
         self.progress.setRange(0, 100)
         self.progress.hide()
         layout.addWidget(self.progress)
+        layout.addStretch(1)
+        layout.addWidget(separator())
         actions = QHBoxLayout()
         self.check = QPushButton("检查更新")
         self.check.clicked.connect(self._check_updates)
@@ -130,9 +152,10 @@ class AboutDialog(QDialog):
         self.download.clicked.connect(self._start_download)
         self.download.hide()
         actions.addWidget(self.download)
-        self.manual = QPushButton("发布页")
-        self.manual.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(RELEASES_URL)))
-        actions.addWidget(self.manual)
+        self.project_link = QPushButton("项目主页")
+        self.project_link.setObjectName("projectLink")
+        self.project_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(PROJECT_URL)))
+        actions.addWidget(self.project_link)
         actions.addStretch()
         self.close_button = QPushButton("关闭")
         self.close_button.setDefault(True)
@@ -155,7 +178,7 @@ class AboutDialog(QDialog):
         else:
             link = palette.color(palette.ColorRole.Link).name()
         self.components.setText(f'<a style="color:{link}; text-decoration:underline" href="components">组件与许可</a>')
-        self.project_link.setText(f'<a style="color:{link}; text-decoration:underline" href="{PROJECT_URL}">项目主页</a>')
+        self.contributor_link.setText(f'<a style="color:{link}; text-decoration:underline" href="https://github.com/EventHorizon-13">EventHorizon-13</a>')
         self.release_notes.setPalette(palette)
         self.release_notes.viewport().setPalette(palette)
 
@@ -183,6 +206,7 @@ class AboutDialog(QDialog):
         self.download.hide()
         self.release_notes.hide()
         self.release_notes.clear()
+        self.status.show()
         self.status.setText("正在检查更新…")
         self._start_worker()
 
@@ -228,10 +252,10 @@ class AboutDialog(QDialog):
             if result is None:
                 self.status.setText("已是最新版本")
                 return
-            self.status.setText(f"发现新版本 v{result.version}（{result.size / 1024 / 1024:.1f} MB）")
+            self.status.setText(f'发现新版本 v{result.version}（{result.size / 1024 / 1024:.1f} MB） · <a href="{result.url}">版本发布页</a>')
             self.download.setText("下载并更新" if can_install() else "下载新版本")
             self.download.show()
-            self.release_notes.setPlainText(notes or "未能取得更新日志，请在发布页查看后决定是否更新。")
+            self.release_notes.setPlainText(notes or "未能取得更新日志，请点击上方版本发布页查看。")
             self.release_notes.show()
             self.adjustSize()
             return

@@ -93,8 +93,23 @@ def _bundled_records():
                     notices.append(f"--- {file.relative_to(renderer)} ---\n{value}")
         records.append({"name": "SHX PDF 渲染组件", "purpose": "SHX 字体及矢量 PDF 渲染",
                         "version": "随包运行时（来源：辊密封生成器 v2.4.11）",
-                        "license": "以运行时随附许可为准",
-                        "text": "\n\n".join(notices), "links": ""})
+                        "license": "多组件许可：MIT、0BSD 及 Node.js 随附许可",
+                        "summary_label": "多组件开源许可",
+                        "summary": (
+                            "本渲染组件将 DXF 图纸转换为矢量 PDF，支持 SHX / BigFont 字形解析。"
+                            "它随包携带 Node.js 运行时及多个独立开源依赖，而非采用单一许可证。\n\n"
+                            "MIT：MLightCAD 数据模型、PDF / Three 渲染器、MText 渲染器与解析器、"
+                            "SHX 字形适配代码、pdf-lib、Three.js。允许使用、修改及再分发；"
+                            "再分发须保留原版权与许可声明。\n\n"
+                            "0BSD：@velipso/polybool。允许使用、复制、修改及分发，"
+                            "通常不要求保留版权声明；软件不附带担保。\n\n"
+                            "Node.js：运行时包含 Node.js 自身的 MIT 许可及其第三方依赖的独立许可，"
+                            "适用的版权、许可和免责声明见随附 LICENSE-Node.js 等文件。\n\n"
+                            "该渲染器不随包提供 SHX 字体，使用者应自行提供具有合法使用权的字体。"
+                            "各项义务以实际随包原始许可及声明为准。"
+                        ),
+                        "text": "\n\n".join(sorted(notices)),
+                        "links": "https://github.com/EventHorizon-13/solidcraft-roller-seal/blob/v2.4.11/THIRD_PARTY_NOTICES.md"})
     return records
 
 
@@ -146,7 +161,7 @@ def license_summary(declared):
                if re.search(pattern, identifier, re.IGNORECASE)]
     if not matches:
         return ("未识别出可安全概述的许可类型",
-                "请切换到原文，查看组件实际声明与随附许可。")
+                "请查看下方原文，确认组件实际声明与随附许可。")
     title = " / ".join(name for name, _ in matches)
     explanation = "\n\n".join(f"{name}\n{body}" for name, body in matches)
     if len(matches) > 1:
@@ -228,7 +243,10 @@ class ComponentsDialog(QDialog):
         parts = [f"用途：{record['purpose']}"]
         if record.get("version"):
             parts.append(f"版本：{record['version']}")
-        label, summary = license_summary(record.get("license"))
+        if record.get("summary"):
+            label, summary = record["summary_label"], record["summary"]
+        else:
+            label, summary = license_summary(record.get("license"))
         parts.append(f"许可：{label}")
         parts.append("中文许可说明\n" + summary)
         parts.append("中文说明仅供理解，不是正式法律译文。具体适用条件以原始许可文件为准。")
