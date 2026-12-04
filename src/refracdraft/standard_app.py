@@ -386,7 +386,7 @@ def main() -> None:
                                     raise ValueError(f"组件页面背景未跟随主题：{theme}/{mode}")
                                 if view.viewport().palette().text().color() != canonical.text().color():
                                     raise ValueError(f"组件页面文字未跟随主题：{theme}/{mode}")
-                            for selector in ("QListWidget#componentRows", "QPlainTextEdit#componentDetails"):
+                            for selector in ("QListWidget#componentRows", "QTextEdit#componentDetails"):
                                 if selector not in components.styleSheet():
                                     raise ValueError("组件页面缺少明确主题样式")
             finally:

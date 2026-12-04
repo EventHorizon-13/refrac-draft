@@ -386,15 +386,15 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
             border: 0; border-right: 1px solid {grid}; border-bottom: 1px solid {stroke};
         }}
         QTableCornerButton::section {{ background: {header}; border: 0; border-bottom: 1px solid {stroke}; }}
-        QListWidget#componentRows, QPlainTextEdit#componentDetails {{
+        QListWidget#componentRows, QTextEdit#componentDetails, QPlainTextEdit#releaseNotes {{
             background: {surface}; color: {text}; border: 1px solid {stroke};
             border-radius: {radius}px; selection-background-color: {selection};
             selection-color: {text}; outline: none;
         }}
         QListWidget#componentRows::item {{ padding: 7px 9px; border: 0; }}
         QListWidget#componentRows::item:hover {{ background: {hover}; }}
-        QListWidget#componentRows::item:selected {{ background: {selection}; color: {text}; }}
-        QPlainTextEdit#componentDetails {{ padding: 8px; }}
+        QListWidget#componentRows::item:selected {{ background: {_mix(surface, focus, 0.10 if dark else 0.08)}; color: {text}; border: 0; }}
+        QTextEdit#componentDetails, QPlainTextEdit#releaseNotes {{ padding: 8px; }}
         QListWidget#parameterPresetList {{
             background: {surface}; color: {text}; border: 1px solid {focus};
         }}

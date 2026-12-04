@@ -6,13 +6,14 @@ from time import monotonic
 
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox,
+from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QVBoxLayout)
 
 from refracdraft.release import PROJECT_URL, RELEASES_URL, app_version, build_time_display
 from refracdraft.ui.components import ComponentsDialog
 from refracdraft.ui.fluent import apply_detail_dialog_theme, pin_accent, readable_color
-from refracdraft.updater import Cancelled, can_install, check_latest, download_and_stage, start_installer
+from refracdraft.updater import Cancelled, can_install, check_latest, download_and_stage, fetch_release_notes, start_installer
+from refracdraft.ui.window_state import remember_dialog
 
 
 class UpdateWorker(QThread):
@@ -25,11 +26,14 @@ class UpdateWorker(QThread):
         self.cancel = Event()
         self.result = None
         self.error = None
+        self.notes = ""
 
     def run(self):
         try:
             if self.release is None:
                 self.result = check_latest()
+                if self.result is not None:
+                    self.notes = fetch_release_notes(self.result)
             else:
                 self.result = download_and_stage(
                     self.release, self.progress.emit, self.cancel, self.status.emit)
@@ -56,11 +60,22 @@ class AboutDialog(QDialog):
         font.setBold(True)
         font.setPointSize(font.pointSize() + 3)
         title.setFont(font)
-        layout.addWidget(title)
+        header = QHBoxLayout()
+        icon = QLabel()
+        icon.setPixmap(QApplication.windowIcon().pixmap(48, 48))
+        header.addWidget(icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        title_box = QVBoxLayout()
+        title_box.setSpacing(3)
+        title_box.addWidget(title)
         version_label = QLabel(f"版本 v{app_version()} · Windows x64 便携版")
         version_label.setObjectName("versionLabel")
         version_label.setProperty("role", "secondary")
-        layout.addWidget(version_label)
+        title_box.addWidget(version_label)
+        header.addLayout(title_box, 1)
+        layout.addLayout(header)
+        developer = QLabel("开发者：EventHorizon-13")
+        developer.setProperty("role", "secondary")
+        layout.addWidget(developer)
         build_label = QLabel(f"编译时间 {build_time_display() or '未记录'}")
         build_label.setObjectName("buildTimeLabel")
         build_label.setProperty("role", "secondary")
@@ -68,6 +83,9 @@ class AboutDialog(QDialog):
         license_label = QLabel("软件许可：MIT")
         license_label.setProperty("role", "secondary")
         layout.addWidget(license_label)
+        copyright_label = QLabel("© 2026 RefracDraft contributors")
+        copyright_label.setProperty("role", "secondary")
+        layout.addWidget(copyright_label)
         links = QHBoxLayout()
         links.setSpacing(14)
         self.components = QLabel()
@@ -93,6 +111,12 @@ class AboutDialog(QDialog):
         self.status.setWordWrap(True)
         self.status.setOpenExternalLinks(True)
         layout.addWidget(self.status)
+        self.release_notes = QPlainTextEdit()
+        self.release_notes.setObjectName("releaseNotes")
+        self.release_notes.setReadOnly(True)
+        self.release_notes.setMinimumHeight(130)
+        self.release_notes.hide()
+        layout.addWidget(self.release_notes)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.hide()
@@ -117,6 +141,7 @@ class AboutDialog(QDialog):
         layout.addLayout(actions)
         self.setProperty("detailDialogTheme", True)
         self.apply_theme()
+        remember_dialog(self, "about")
 
     def apply_theme(self):
         palette = apply_detail_dialog_theme(self) or self.palette()
@@ -131,6 +156,8 @@ class AboutDialog(QDialog):
             link = palette.color(palette.ColorRole.Link).name()
         self.components.setText(f'<a style="color:{link}; text-decoration:underline" href="components">组件与许可</a>')
         self.project_link.setText(f'<a style="color:{link}; text-decoration:underline" href="{PROJECT_URL}">项目主页</a>')
+        self.release_notes.setPalette(palette)
+        self.release_notes.viewport().setPalette(palette)
 
     def _show_components(self):
         dialog = ComponentsDialog(self)
@@ -154,6 +181,8 @@ class AboutDialog(QDialog):
         self.release = None
         self.progress.hide()
         self.download.hide()
+        self.release_notes.hide()
+        self.release_notes.clear()
         self.status.setText("正在检查更新…")
         self._start_worker()
 
@@ -184,6 +213,7 @@ class AboutDialog(QDialog):
         self.close_button.setEnabled(True)
         self.close_button.setText("关闭")
         result, error, was_download = worker.result, worker.error, worker.release is not None
+        notes = worker.notes
         cancelled = worker.cancel.is_set()
         worker.deleteLater()
         if error or cancelled:
@@ -201,14 +231,9 @@ class AboutDialog(QDialog):
             self.status.setText(f"发现新版本 v{result.version}（{result.size / 1024 / 1024:.1f} MB）")
             self.download.setText("下载并更新" if can_install() else "下载新版本")
             self.download.show()
-            if can_install():
-                choice = QMessageBox.question(
-                    self, "发现新版本",
-                    f"当前 v{app_version()}，可更新到 v{result.version}。下载完成后自动安装并重启。",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.Yes)
-                if choice == QMessageBox.StandardButton.Yes:
-                    self._start_download()
+            self.release_notes.setPlainText(notes or "未能取得更新日志，请在发布页查看后决定是否更新。")
+            self.release_notes.show()
+            self.adjustSize()
             return
 
         stage = result

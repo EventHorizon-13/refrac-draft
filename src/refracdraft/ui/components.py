@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from html import escape
 import re
 from importlib import metadata
 from pathlib import Path
@@ -9,13 +10,14 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
+    QDialog, QHBoxLayout, QLabel, QListWidget, QTextEdit,
     QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from refracdraft.release import app_version
 from refracdraft.resources import resource_path
 from refracdraft.ui.fluent import apply_detail_dialog_theme
+from refracdraft.ui.window_state import remember_dialog
 
 
 COMPONENTS = (
@@ -184,7 +186,8 @@ class ComponentsDialog(QDialog):
         self.component_title.setFont(title_font)
         self.component_title.setWordWrap(True)
         detail_layout.addWidget(self.component_title)
-        self.details = QPlainTextEdit()
+        self.details = QTextEdit()
+        self.details.setAcceptRichText(False)
         self.details.setObjectName("componentDetails")
         self.details.setReadOnly(True)
         detail_layout.addWidget(self.details, 1)
@@ -205,6 +208,7 @@ class ComponentsDialog(QDialog):
         layout.addLayout(actions)
         self.setProperty("detailDialogTheme", True)
         self.apply_theme()
+        remember_dialog(self, "components", split)
 
     def apply_theme(self):
         palette = apply_detail_dialog_theme(self)
@@ -232,5 +236,9 @@ class ComponentsDialog(QDialog):
         parts.append(record.get("text") or "当前组件未提供可读取的许可正文，请参阅其原始发行文件。")
         if record.get("links"):
             parts.append(f"项目地址：\n{record['links']}")
-        self.details.setPlainText("\n\n".join(parts))
+        def paragraphs(values):
+            return "".join("<p>" + escape(value).replace("\n", "<br>") + "</p>"
+                           for value in values)
+        boundary = next(index for index, part in enumerate(parts) if part.startswith("许可原文\n"))
+        self.details.setHtml(paragraphs(parts[:boundary]) + "<hr>" + paragraphs(parts[boundary:]))
         self.details.verticalScrollBar().setValue(0)

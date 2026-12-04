@@ -123,6 +123,22 @@ def check_latest():
     return latest if _is_newer(latest.tag) else None
 
 
+def fetch_release_notes(release):
+    """Optional release notes; failure never prevents an update."""
+    if not TAG.fullmatch(release.tag):
+        return ""
+    url = RELEASES_API.split("?", 1)[0] + "/tags/" + release.tag
+    try:
+        with _request(url, headers={"Accept": "application/vnd.github+json"}, timeout=6) as reply:
+            _response_ok(reply)
+            data = json.loads(reply.read(1024 * 1024))
+        if isinstance(data, dict) and data.get("tag_name") == release.tag:
+            return str(data.get("body") or "").strip()
+    except (OSError, ValueError, TypeError):
+        pass
+    return ""
+
+
 def _check_cancel(cancel):
     if cancel.is_set():
         raise Cancelled("已取消更新")
