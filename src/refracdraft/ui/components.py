@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+import re
 from importlib import metadata
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
+    QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
     QPushButton, QSplitter, QVBoxLayout,
 )
 
@@ -94,6 +95,63 @@ def _bundled_records():
     return records
 
 
+
+# Summaries are keyed to explicitly declared licenses, never guessed from the
+# package name. They are reading aids, not replacements for original terms.
+LICENSE_SUMMARIES = (
+    (r"\bMIT\b", "MIT 许可证",
+     "允许使用、复制、修改和分发软件，包括商业使用。\n"
+     "分发时须保留原版权声明及许可声明。\n"
+     "软件按现状提供，不附带担保；责任限制以原文为准。"),
+    (r"\bApache(?: Software)?(?: License)?[- ]?(?:2(?:\.0)?)?\b", "Apache 许可证",
+     "允许使用、修改和分发，包括商业使用；包含专利授权条款。\n"
+     "分发时须遵守许可文本、版权声明、修改标记及适用的 NOTICE 要求。"),
+    (r"\bBSD(?:[- ](?:2|3)[- ]Clause)?\b", "BSD 许可证",
+     "允许使用、修改及再分发；须保留适用的版权声明、许可条件和免责声明。\n"
+     "具体限制取决于实际 BSD 版本，请查阅原文。"),
+    (r"\b(?:OFL(?:[- ]1\.1)?|SIL Open Font License(?: 1\.1)?)\b", "SIL 开放字体许可证",
+     "允许使用、嵌入、研究、修改及再分发字体。\n"
+     "字体不得单独出售；再分发字体须遵守原许可证，修改时须遵守保留字体名称等条件。\n"
+     "使用该字体生成的文档不因此必须采用 OFL。"),
+    (r"\b(?:AGPL(?:[- ]?v?3(?:\.0)?)?|GNU Affero General Public License)\b", "GNU Affero 通用公共许可证（AGPL）",
+     "允许使用、修改和分发；在适用情形下须提供对应源代码并遵守同许可证要求。\n"
+     "修改版本通过网络供用户交互时，还须遵守 AGPL 的网络源代码提供条款。"),
+    (r"\b(?:LGPL(?:[- ]?v?\d(?:\.\d)?)?|GNU Lesser General Public License|GNU Library General Public License)\b", "GNU 宽通用公共许可证（LGPL）",
+     "允许使用和链接该库。修改、再分发库以及与其他软件组合分发时，须遵守相应版本的许可、源代码及可重新链接等适用要求。"),
+    (r"\b(?:GPL(?:[- ]?v?\d(?:\.\d)?)?|GNU General Public License)\b", "GNU 通用公共许可证（GPL）",
+     "允许使用、修改和分发；分发受许可约束的作品时，须遵守对应源代码及相同许可等适用条件。"),
+    (r"\b(?:MPL(?:[- ]?2(?:\.0)?)?|Mozilla Public License)\b", "Mozilla 公共许可证（MPL）",
+     "允许使用、修改、组合及分发；分发受 MPL 约束的源文件及其修改时，须遵守相应的源代码提供与许可要求。"),
+    (r"\b(?:HPND|Historical Permission Notice and Disclaimer)\b", "HPND 许可",
+     "属于宽松许可类型；具体使用、复制和分发条件及免责声明，请参阅组件原文。"),
+    (r"\b(?:PSF|Python Software Foundation License)\b", "Python 软件基金会许可证",
+     "允许使用、复制、修改及分发；须遵守版权、许可声明和适用的修改说明等条件。"),
+    (r"\b(?:commercial|proprietary|proprietary license)\b", "商业或专有许可",
+     "具体权利取决于适用的商业协议及授权条件。此处不表示已获得该授权。"),
+)
+
+
+def license_summary(declared):
+    # The declaration is the authoritative identification field; license files
+    # may include third-party notices which must not be mistaken for the
+    # component's own license.
+    declaration = str(declared or "")
+    # A long embedded license text should be identified by its heading, rather
+    # than incidental words anywhere in the legal text.
+    identifier = declaration if len(declaration) <= 600 else "\n".join(declaration.splitlines()[:5])
+    matches = [(name, body) for pattern, name, body in LICENSE_SUMMARIES
+               if re.search(pattern, identifier, re.IGNORECASE)]
+    if not matches:
+        return ("未识别出可安全概述的许可类型",
+                "请切换到原文，查看组件实际声明与随附许可。")
+    title = " / ".join(name for name, _ in matches)
+    explanation = "\n\n".join(f"{name}\n{body}" for name, body in matches)
+    if len(matches) > 1:
+        explanation = ("该组件声明涉及多种许可，适用范围及是否可选择其中一种，"
+                       "以许可表达式和原文为准。\n\n" + explanation)
+    return title, explanation
+
+
 class ComponentsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -105,6 +163,15 @@ class ComponentsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(8)
+        top = QHBoxLayout()
+        top.addStretch()
+        self.language = QComboBox()
+        self.language.setObjectName("licenseLanguage")
+        self.language.setAccessibleName("许可显示语言")
+        self.language.addItem("中文说明", "zh")
+        self.language.addItem("原文", "original")
+        top.addWidget(self.language)
+        layout.addLayout(top)
         split = QSplitter(Qt.Orientation.Horizontal)
         self.components = QListWidget()
         self.components.setObjectName("componentRows")
@@ -120,6 +187,7 @@ class ComponentsDialog(QDialog):
         for record in self.records:
             self.components.addItem(record["name"])
         self.components.currentRowChanged.connect(self._select)
+        self.language.currentIndexChanged.connect(lambda _index: self._select(self.components.currentRow()))
         self.components.setCurrentRow(0)
         actions = QHBoxLayout()
         actions.addStretch()
@@ -147,8 +215,17 @@ class ComponentsDialog(QDialog):
         parts = [record["name"], f"用途：{record['purpose']}"]
         if record.get("version"):
             parts.append(f"版本：{record['version']}")
-        parts.append(f"许可：{record['license']}")
+        if self.language.currentData() == "zh":
+            label, summary = license_summary(record.get("license"))
+            parts.append(f"许可：{label}")
+            parts.append(summary)
+            parts.append("中文说明仅供理解，不是正式法律译文。具体适用条件以原始许可文件为准。")
+            if not record.get("text"):
+                parts.append("随包未提供可读取的许可正文，请参阅组件原始发行文件。")
+        else:
+            parts.append(f"原始许可声明：{record['license']}")
+            parts.append(record.get("text") or "当前组件未提供可读取的许可正文，请参阅其原始发行文件。")
         if record.get("links"):
             parts.append(f"项目地址：\n{record['links']}")
-        parts.append(record.get("text") or "当前组件未提供可读取的许可正文，请参阅其原始发行文件。")
         self.details.setPlainText("\n\n".join(parts))
+        self.details.verticalScrollBar().setValue(0)
