@@ -362,14 +362,15 @@ def main() -> None:
             components = ComponentsDialog(about)
             if components.windowTitle() != "组件与许可" or components.components.count() < 3:
                 raise ValueError("组件与许可独立页面缺少组件")
-            if components.language.currentData() != "zh" or "MIT 许可证" not in components.details.toPlainText() or "仅供理解" not in components.details.toPlainText():
-                raise ValueError("组件与许可未默认显示中文许可说明")
-            components.language.setCurrentIndex(1)
-            if "MIT License" not in components.details.toPlainText():
-                raise ValueError("组件与许可未保留项目许可原文")
-            components.language.setCurrentIndex(0)
-            if "允许使用、复制、修改" not in components.details.toPlainText():
-                raise ValueError("许可中文说明切换失败")
+            license_body = components.details.toPlainText()
+            if "中文许可说明" not in license_body or "MIT License" not in license_body or "仅供理解" not in license_body:
+                raise ValueError("组件与许可缺少中文说明或许可原文")
+            if license_body.index("中文许可说明") >= license_body.index("许可原文"):
+                raise ValueError("中文许可说明未排列在原文之前")
+            if components.component_title.text() != "模块加工图生成器":
+                raise ValueError("组件详情未显示独立软件标题")
+            if components.component_title.font().pointSizeF() <= components.details.font().pointSizeF():
+                raise ValueError("组件详情标题字号未突出")
             from refracdraft.ui.fluent import THEME_ACCENTS
             from PySide6.QtGui import QPalette
             saved_appearance = (window._appearance_mode, window._appearance_theme)

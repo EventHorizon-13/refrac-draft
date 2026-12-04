@@ -7,9 +7,10 @@ from importlib import metadata
 from pathlib import Path
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
-    QPushButton, QSplitter, QVBoxLayout,
+    QDialog, QHBoxLayout, QLabel, QListWidget, QPlainTextEdit,
+    QPushButton, QSplitter, QVBoxLayout, QWidget,
 )
 
 from refracdraft.release import app_version
@@ -163,31 +164,37 @@ class ComponentsDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(8)
-        top = QHBoxLayout()
-        top.addStretch()
-        self.language = QComboBox()
-        self.language.setObjectName("licenseLanguage")
-        self.language.setAccessibleName("许可显示语言")
-        self.language.addItem("中文说明", "zh")
-        self.language.addItem("原文", "original")
-        top.addWidget(self.language)
-        layout.addLayout(top)
         split = QSplitter(Qt.Orientation.Horizontal)
         self.components = QListWidget()
         self.components.setObjectName("componentRows")
         self.components.setMinimumWidth(150)
         self.components.setMaximumWidth(240)
+        detail_panel = QWidget()
+        detail_layout = QVBoxLayout(detail_panel)
+        detail_layout.setContentsMargins(0, 0, 0, 0)
+        detail_layout.setSpacing(8)
+        self.component_title = QLabel()
+        self.component_title.setObjectName("componentTitle")
+        title_font = QFont(self.component_title.font())
+        if title_font.pointSizeF() > 0:
+            title_font.setPointSizeF(max(14.0, title_font.pointSizeF() + 4.0))
+        else:
+            title_font.setPixelSize(max(19, title_font.pixelSize() + 5))
+        title_font.setWeight(QFont.Weight.DemiBold)
+        self.component_title.setFont(title_font)
+        self.component_title.setWordWrap(True)
+        detail_layout.addWidget(self.component_title)
         self.details = QPlainTextEdit()
         self.details.setObjectName("componentDetails")
         self.details.setReadOnly(True)
+        detail_layout.addWidget(self.details, 1)
         split.addWidget(self.components)
-        split.addWidget(self.details)
+        split.addWidget(detail_panel)
         split.setStretchFactor(1, 1)
         layout.addWidget(split, 1)
         for record in self.records:
             self.components.addItem(record["name"])
         self.components.currentRowChanged.connect(self._select)
-        self.language.currentIndexChanged.connect(lambda _index: self._select(self.components.currentRow()))
         self.components.setCurrentRow(0)
         actions = QHBoxLayout()
         actions.addStretch()
@@ -209,22 +216,20 @@ class ComponentsDialog(QDialog):
 
     def _select(self, row):
         if not 0 <= row < len(self.records):
+            self.component_title.clear()
             self.details.clear()
             return
         record = self.records[row]
-        parts = [record["name"], f"用途：{record['purpose']}"]
+        self.component_title.setText(record["name"])
+        parts = [f"用途：{record['purpose']}"]
         if record.get("version"):
             parts.append(f"版本：{record['version']}")
-        if self.language.currentData() == "zh":
-            label, summary = license_summary(record.get("license"))
-            parts.append(f"许可：{label}")
-            parts.append(summary)
-            parts.append("中文说明仅供理解，不是正式法律译文。具体适用条件以原始许可文件为准。")
-            if not record.get("text"):
-                parts.append("随包未提供可读取的许可正文，请参阅组件原始发行文件。")
-        else:
-            parts.append(f"原始许可声明：{record['license']}")
-            parts.append(record.get("text") or "当前组件未提供可读取的许可正文，请参阅其原始发行文件。")
+        label, summary = license_summary(record.get("license"))
+        parts.append(f"许可：{label}")
+        parts.append("中文许可说明\n" + summary)
+        parts.append("中文说明仅供理解，不是正式法律译文。具体适用条件以原始许可文件为准。")
+        parts.append("许可原文\n" + record["license"])
+        parts.append(record.get("text") or "当前组件未提供可读取的许可正文，请参阅其原始发行文件。")
         if record.get("links"):
             parts.append(f"项目地址：\n{record['links']}")
         self.details.setPlainText("\n\n".join(parts))
