@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from refracdraft.release import app_version
 from refracdraft.resources import resource_path
+from refracdraft.ui.fluent import apply_detail_dialog_theme
 
 
 COMPONENTS = (
@@ -127,6 +128,16 @@ class ComponentsDialog(QDialog):
         close.clicked.connect(self.accept)
         actions.addWidget(close)
         layout.addLayout(actions)
+        self.setProperty("detailDialogTheme", True)
+        self.apply_theme()
+
+    def apply_theme(self):
+        palette = apply_detail_dialog_theme(self)
+        if palette is not None:
+            for widget in (self.components, self.details):
+                widget.setPalette(palette)
+                widget.viewport().setPalette(palette)
+                widget.viewport().update()
 
     def _select(self, row):
         if not 0 <= row < len(self.records):

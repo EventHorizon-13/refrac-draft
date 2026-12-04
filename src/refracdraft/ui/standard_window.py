@@ -1405,6 +1405,9 @@ class StandardWindow(MainWindow):
         self.setStyleSheet(stylesheet)
         # Use the original theme tokens, not the palette mutated by Qt's QSS polish.
         self._theme_palette = QPalette(palette)
+        for dialog in self.findChildren(QDialog):
+            if dialog.property("detailDialogTheme"):
+                dialog.apply_theme()
         if not contrast:
             check_fill, check_ink = checkbox_colors(self._theme_palette, self._appearance_theme)
             self.parameter_table.setProperty("checkFill", check_fill)

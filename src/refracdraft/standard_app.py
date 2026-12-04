@@ -355,13 +355,36 @@ def main() -> None:
             if title_label is None or title_label.text() != "模块加工图生成器":
                 raise ValueError("关于窗口标题未中文化")
             from refracdraft.ui.components import ComponentsDialog
-            if about.components.text() != "组件与许可":
-                raise ValueError("关于窗口缺少组件与许可入口")
+            if not isinstance(about.components, QLabel) or 'href="components"' not in about.components.text() or "组件与许可" not in about.components.text():
+                raise ValueError("关于窗口缺少组件与许可文字链接")
+            if not isinstance(about.project_link, QLabel) or "项目主页" not in about.project_link.text():
+                raise ValueError("项目主页不是文字链接")
             components = ComponentsDialog(about)
             if components.windowTitle() != "组件与许可" or components.components.count() < 3:
                 raise ValueError("组件与许可独立页面缺少组件")
             if "MIT" not in components.details.toPlainText():
                 raise ValueError("组件与许可未显示本项目许可")
+            from refracdraft.ui.fluent import THEME_ACCENTS
+            from PySide6.QtGui import QPalette
+            saved_appearance = (window._appearance_mode, window._appearance_theme)
+            try:
+                for mode in ("light", "dark"):
+                    for theme in THEME_ACCENTS:
+                        window._appearance_mode, window._appearance_theme = mode, theme
+                        window._refresh_theme()
+                        canonical = window._theme_palette
+                        if window.styleSheet():
+                            for view in (components.components, components.details):
+                                if view.viewport().palette().base().color() != canonical.base().color():
+                                    raise ValueError(f"组件页面背景未跟随主题：{theme}/{mode}")
+                                if view.viewport().palette().text().color() != canonical.text().color():
+                                    raise ValueError(f"组件页面文字未跟随主题：{theme}/{mode}")
+                            for selector in ("QListWidget#componentRows", "QPlainTextEdit#componentDetails"):
+                                if selector not in components.styleSheet():
+                                    raise ValueError("组件页面缺少明确主题样式")
+            finally:
+                window._appearance_mode, window._appearance_theme = saved_appearance
+                window._refresh_theme()
             if getattr(sys, "frozen", False) and not resource_path("assets/components.json").is_file():
                 raise ValueError("组件实际构建元数据未打包")
             components.deleteLater()

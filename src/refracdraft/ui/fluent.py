@@ -386,6 +386,15 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
             border: 0; border-right: 1px solid {grid}; border-bottom: 1px solid {stroke};
         }}
         QTableCornerButton::section {{ background: {header}; border: 0; border-bottom: 1px solid {stroke}; }}
+        QListWidget#componentRows, QPlainTextEdit#componentDetails {{
+            background: {surface}; color: {text}; border: 1px solid {stroke};
+            border-radius: {radius}px; selection-background-color: {selection};
+            selection-color: {text}; outline: none;
+        }}
+        QListWidget#componentRows::item {{ padding: 7px 9px; border: 0; }}
+        QListWidget#componentRows::item:hover {{ background: {hover}; }}
+        QListWidget#componentRows::item:selected {{ background: {selection}; color: {text}; }}
+        QPlainTextEdit#componentDetails {{ padding: 8px; }}
         QListWidget#parameterPresetList {{
             background: {surface}; color: {text}; border: 1px solid {focus};
         }}
@@ -439,6 +448,19 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
         QPushButton[semantic="danger"]:hover {{ background: {PIGMENT_RAMPS["cinnabar"][300 if dark else 700]}; }}
         QPushButton[semantic="danger"]:pressed {{ background: {PIGMENT_RAMPS["cinnabar"][400 if dark else 800]}; }}
     """
+
+
+def apply_detail_dialog_theme(dialog):
+    """Share the main window's canonical palette, not the platform dialog palette."""
+    owner = dialog.parentWidget()
+    while owner is not None and not hasattr(owner, "_theme_palette"):
+        owner = owner.parentWidget()
+    if owner is None:
+        return None
+    palette = QPalette(owner._theme_palette)
+    dialog.setPalette(palette)
+    dialog.setStyleSheet(owner.styleSheet())
+    return palette
 
 
 # Standard file and editing symbols in a 16-unit view box.

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QMess
 
 from refracdraft.release import PROJECT_URL, RELEASES_URL, app_version, build_time_display
 from refracdraft.ui.components import ComponentsDialog
+from refracdraft.ui.fluent import apply_detail_dialog_theme, pin_accent, readable_color
 from refracdraft.updater import Cancelled, can_install, check_latest, download_and_stage, start_installer
 
 
@@ -64,14 +65,27 @@ class AboutDialog(QDialog):
         build_label.setObjectName("buildTimeLabel")
         build_label.setProperty("role", "secondary")
         layout.addWidget(build_label)
+        license_label = QLabel("软件许可：MIT")
+        license_label.setProperty("role", "secondary")
+        layout.addWidget(license_label)
         links = QHBoxLayout()
-        self.components = QPushButton("组件与许可")
-        self.components.setObjectName("componentsButton")
-        self.components.clicked.connect(self._show_components)
+        links.setSpacing(14)
+        self.components = QLabel()
+        self.components.setObjectName("componentsLink")
+        self.components.setTextFormat(Qt.TextFormat.RichText)
+        self.components.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
+                                                Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.components.linkActivated.connect(lambda _href: self._show_components())
+        self.components.setCursor(Qt.CursorShape.PointingHandCursor)
         links.addWidget(self.components)
-        project = QPushButton("项目主页")
-        project.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(PROJECT_URL)))
-        links.addWidget(project)
+        self.project_link = QLabel()
+        self.project_link.setObjectName("projectLink")
+        self.project_link.setTextFormat(Qt.TextFormat.RichText)
+        self.project_link.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
+                                                  Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.project_link.setOpenExternalLinks(True)
+        self.project_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        links.addWidget(self.project_link)
         links.addStretch()
         layout.addLayout(links)
 
@@ -101,6 +115,22 @@ class AboutDialog(QDialog):
         self.close_button.clicked.connect(self.reject)
         actions.addWidget(self.close_button)
         layout.addLayout(actions)
+        self.setProperty("detailDialogTheme", True)
+        self.apply_theme()
+
+    def apply_theme(self):
+        palette = apply_detail_dialog_theme(self) or self.palette()
+        window = palette.window().color().name()
+        ink = palette.windowText().color().name()
+        owner = self.parentWidget()
+        if self.styleSheet():
+            theme = getattr(owner, "_appearance_theme", "paper")
+            accent = pin_accent(theme, palette.window().color().lightness() < 128)
+            link = readable_color(accent, (window,), 4.5, ink)
+        else:
+            link = palette.color(palette.ColorRole.Link).name()
+        self.components.setText(f'<a style="color:{link}; text-decoration:underline" href="components">组件与许可</a>')
+        self.project_link.setText(f'<a style="color:{link}; text-decoration:underline" href="{PROJECT_URL}">项目主页</a>')
 
     def _show_components(self):
         dialog = ComponentsDialog(self)
