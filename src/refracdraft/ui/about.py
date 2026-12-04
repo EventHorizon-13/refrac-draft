@@ -6,14 +6,13 @@ from time import monotonic
 
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QLayout,
                                QProgressBar, QPushButton, QVBoxLayout)
 
-from refracdraft.release import PROJECT_URL, app_version, build_time_display
+from refracdraft.release import PROJECT_URL, RELEASES_URL, app_version, build_time_display
 from refracdraft.ui.components import ComponentsDialog
 from refracdraft.ui.fluent import apply_detail_dialog_theme, pin_accent, readable_color
-from refracdraft.updater import Cancelled, can_install, check_latest, download_and_stage, fetch_release_notes, start_installer
-from refracdraft.ui.window_state import remember_dialog
+from refracdraft.updater import Cancelled, can_install, check_latest, download_and_stage, start_installer
 
 
 class UpdateWorker(QThread):
@@ -26,14 +25,11 @@ class UpdateWorker(QThread):
         self.cancel = Event()
         self.result = None
         self.error = None
-        self.notes = ""
 
     def run(self):
         try:
             if self.release is None:
                 self.result = check_latest()
-                if self.result is not None:
-                    self.notes = fetch_release_notes(self.result)
             else:
                 self.result = download_and_stage(
                     self.release, self.progress.emit, self.cancel, self.status.emit)
@@ -46,15 +42,15 @@ class AboutDialog(QDialog):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_WindowPropagation)
         self.setWindowTitle("关于")
-        self.setMinimumWidth(430)
-        self.resize(460, 285)
+        self.setFixedWidth(460)
         self.worker = None
         self.release = None
         self._download_started = 0.0
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(11)
+        layout.setSpacing(9)
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
         title = QLabel("模块加工图生成器")
         title.setObjectName("aboutTitle")
         font = title.font()
@@ -131,17 +127,10 @@ class AboutDialog(QDialog):
         self.status.setOpenExternalLinks(True)
         self.status.hide()
         layout.addWidget(self.status)
-        self.release_notes = QPlainTextEdit()
-        self.release_notes.setObjectName("releaseNotes")
-        self.release_notes.setReadOnly(True)
-        self.release_notes.setMinimumHeight(130)
-        self.release_notes.hide()
-        layout.addWidget(self.release_notes)
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.hide()
         layout.addWidget(self.progress)
-        layout.addStretch(1)
         layout.addWidget(separator())
         actions = QHBoxLayout()
         self.check = QPushButton("检查更新")
@@ -164,7 +153,6 @@ class AboutDialog(QDialog):
         layout.addLayout(actions)
         self.setProperty("detailDialogTheme", True)
         self.apply_theme()
-        remember_dialog(self, "about")
 
     def apply_theme(self):
         palette = apply_detail_dialog_theme(self) or self.palette()
@@ -179,8 +167,6 @@ class AboutDialog(QDialog):
             link = palette.color(palette.ColorRole.Link).name()
         self.components.setText(f'<a style="color:{link}; text-decoration:underline" href="components">组件与许可</a>')
         self.contributor_link.setText(f'<a style="color:{link}; text-decoration:underline" href="https://github.com/EventHorizon-13">EventHorizon-13</a>')
-        self.release_notes.setPalette(palette)
-        self.release_notes.viewport().setPalette(palette)
 
     def _show_components(self):
         dialog = ComponentsDialog(self)
@@ -204,8 +190,6 @@ class AboutDialog(QDialog):
         self.release = None
         self.progress.hide()
         self.download.hide()
-        self.release_notes.hide()
-        self.release_notes.clear()
         self.status.show()
         self.status.setText("正在检查更新…")
         self._start_worker()
@@ -237,7 +221,6 @@ class AboutDialog(QDialog):
         self.close_button.setEnabled(True)
         self.close_button.setText("关闭")
         result, error, was_download = worker.result, worker.error, worker.release is not None
-        notes = worker.notes
         cancelled = worker.cancel.is_set()
         worker.deleteLater()
         if error or cancelled:
@@ -252,11 +235,9 @@ class AboutDialog(QDialog):
             if result is None:
                 self.status.setText("已是最新版本")
                 return
-            self.status.setText(f'发现新版本 v{result.version}（{result.size / 1024 / 1024:.1f} MB） · <a href="{result.url}">版本发布页</a>')
+            self.status.setText(f'发现新版本 v{result.version}（{result.size / 1024 / 1024:.1f} MB） · <a href="{RELEASES_URL}/tag/{result.tag}">版本发布页</a>')
             self.download.setText("下载并更新" if can_install() else "下载新版本")
             self.download.show()
-            self.release_notes.setPlainText(notes or "未能取得更新日志，请点击上方版本发布页查看。")
-            self.release_notes.show()
             self.adjustSize()
             return
 

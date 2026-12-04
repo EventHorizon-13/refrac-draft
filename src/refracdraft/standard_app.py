@@ -427,6 +427,8 @@ def main() -> None:
             from refracdraft.updater import can_install
             if getattr(sys, "frozen", False) and not can_install():
                 raise ValueError("Windows 便携包未启用程序内更新")
+            if hasattr(about, "release_notes") or not about.status.isHidden():
+                raise ValueError("关于窗口仍保留更新日志或空白状态区")
             if about.download.text() != "下载并更新" or not about.progress.isHidden():
                 raise ValueError("程序内更新控件初始化异常")
             expected_version = os.environ.get("REFRACDRAFT_EXPECTED_VERSION")
