@@ -114,7 +114,6 @@ from refracdraft.importers.excel import import_project_xlsx
 from refracdraft.ui.board_face_dialog import BoardFaceDialog
 from refracdraft.ui.fluent import (
     APPEARANCE_MODES, THEME_NAMES, command_icon, editor_theme, windows_contrast_enabled,
-    readable_color, semantic_color,
 )
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 from refracdraft.ui.win_appearance import NativeTitleBarSync
@@ -1733,10 +1732,6 @@ class StandardWindow(MainWindow):
         advanced_hint.setWordWrap(True)
         advanced_hint.setProperty("role", "secondary")
         layout.addWidget(advanced_hint)
-        warning = QLabel("警告：错误的规则可能导致软件无法启动、自动选长或加工图错误。请谨慎修改，并在重启后复核图纸。")
-        warning.setObjectName("advancedRulesWarning")
-        warning.setWordWrap(True)
-        layout.addWidget(warning)
         advanced_actions = QHBoxLayout()
         edit_rules = QPushButton("编辑 rules.toml…")
         edit_rules.setObjectName("editRulesButton")
@@ -1767,14 +1762,6 @@ class StandardWindow(MainWindow):
             dialog.setMinimumSize(minimum)
             dialog.resize(dialog.size().expandedTo(minimum).expandedTo(dialog.sizeHint()))
 
-        def update_warning_color():
-            palette = dialog.palette()
-            background = palette.window().color()
-            ink = palette.windowText().color()
-            red = readable_color(semantic_color("danger", background.lightness() < 128),
-                                 (background.name(),), 4.5, ink.name())
-            warning.setStyleSheet(f"QLabel#advancedRulesWarning {{ color: {red}; font-weight: 600; }}")
-
         def preview_appearance(*_args):
             self._appearance_mode = mode.currentData()
             self._appearance_theme = theme.currentData()
@@ -1782,14 +1769,12 @@ class StandardWindow(MainWindow):
             dialog.setPalette(self.palette())
             # Explicitly refresh the top-level dialog in addition to its parent.
             dialog.setStyleSheet(self.styleSheet())
-            update_warning_color()
             fit_controls()
 
         mode.currentIndexChanged.connect(preview_appearance)
         theme.currentIndexChanged.connect(preview_appearance)
         dialog.setPalette(self.palette())
         dialog.setStyleSheet(self.styleSheet())
-        update_warning_color()
         fit_controls()
         remember_dialog(dialog, "appearance")
         fit_controls()

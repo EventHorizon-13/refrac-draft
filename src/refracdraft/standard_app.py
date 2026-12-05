@@ -257,11 +257,12 @@ def main() -> None:
                 theme = dialog.findChild(QComboBox, "appearanceTheme")
                 preview = dialog.findChild(QFrame, "appearancePreview")
                 hint = dialog.findChild(QLabel, "advancedRulesHint")
-                warning = dialog.findChild(QLabel, "advancedRulesWarning")
+                if dialog.findChild(QLabel, "advancedRulesWarning") is not None:
+                    raise ValueError("高级设置仍显示常驻红色警告")
                 edit = dialog.findChild(QPushButton, "editRulesButton")
                 restore = dialog.findChild(QPushButton, "restoreRulesButton")
                 buttons = dialog.findChild(QDialogButtonBox)
-                if not all((mode, theme, preview, hint, warning, edit, restore, buttons)):
+                if not all((mode, theme, preview, hint, edit, restore, buttons)):
                     raise ValueError("Missing settings controls")
                 for appearance in ("light", "dark"):
                     mode.setCurrentIndex(mode.findData(appearance))
@@ -270,7 +271,7 @@ def main() -> None:
                         dialog.resize(dialog.minimumSize())
                         dialog.layout().activate()
                         app.processEvents()
-                        rows = (mode, theme, preview, hint, warning, edit, buttons)
+                        rows = (mode, theme, preview, hint, edit, buttons)
                         rects = [QRect(widget.mapTo(dialog, QPoint(0, 0)), widget.size()) for widget in rows]
                         for before, after in zip(rects, rects[1:]):
                             if before.bottom() >= after.top():
@@ -444,23 +445,22 @@ def main() -> None:
             def inspect_advanced_settings():
                 dialog = app.activeModalWidget()
                 if isinstance(dialog, QDialog):
-                    warning = dialog.findChild(QLabel, "advancedRulesWarning")
+                    hint = dialog.findChild(QLabel, "advancedRulesHint")
                     edit = dialog.findChild(QPushButton, "editRulesButton")
                     restore = dialog.findChild(QPushButton, "restoreRulesButton")
-                    captured["controls"] = bool(warning and edit and restore)
-                    if warning is not None:
-                        captured["warning"] = warning.text()
-                        captured["style"] = warning.styleSheet()
+                    captured["controls"] = bool(hint and edit and restore)
+                    captured["warning_present"] = dialog.findChild(QLabel, "advancedRulesWarning") is not None
+                    captured["hint"] = hint.text() if hint is not None else ""
                     if edit is not None and restore is not None:
                         captured["buttons"] = (edit.text(), restore.text())
                     dialog.reject()
 
             QTimer.singleShot(0, inspect_advanced_settings)
             window._edit_appearance()
-            if not captured.get("controls") or "警告" not in captured.get("warning", ""):
-                raise ValueError("高级设置缺少规则操作或常驻风险警告")
-            if "color:" not in captured.get("style", "") or captured.get("buttons") != ("编辑 rules.toml…", "恢复默认规则"):
-                raise ValueError("高级设置警告颜色或操作文字异常")
+            if not captured.get("controls") or captured.get("warning_present") or "重启" not in captured.get("hint", ""):
+                raise ValueError("高级设置说明、规则操作或常驻警告状态异常")
+            if captured.get("buttons") != ("编辑 rules.toml…", "恢复默认规则"):
+                raise ValueError("高级设置操作文字异常")
             with patch("refracdraft.ui.standard_window.QMessageBox.warning", return_value=QMessageBox.StandardButton.Cancel):
                 with patch("refracdraft.ui.standard_window.prepare_editable_rules") as edit:
                     window._edit_rules_file()
