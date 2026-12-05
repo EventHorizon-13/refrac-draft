@@ -1117,6 +1117,7 @@ class StandardWindow(MainWindow):
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.addToolBar(toolbar)
         self._command_icons = {}
+        self._command_separators: list[tuple[QWidget, QWidget]] = []
         for icon, label, callback, shortcut in (
             ("new", "新建", self.new_project, "Ctrl+N"),
             ("open", "打开", self.open_json, "Ctrl+O"),
@@ -1137,7 +1138,7 @@ class StandardWindow(MainWindow):
                 if isinstance(button, QToolButton):
                     button.setMenu(self.recent_menu)
                     button.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        toolbar.addSeparator()
+        self._add_command_separator(toolbar)
         self.undo_action = QAction("撤销", self)
         self.undo_action.setShortcut(QKeySequence("Ctrl+Z"))
         self.undo_action.setToolTip("撤销（Ctrl+Z）")
@@ -1150,7 +1151,7 @@ class StandardWindow(MainWindow):
         self.redo_action.triggered.connect(self.redo)
         toolbar.addAction(self.redo_action)
         self._command_icons["redo"] = self.redo_action
-        toolbar.addSeparator()
+        self._add_command_separator(toolbar)
         self.stay_on_top_action = QAction("置顶", self)
         self.stay_on_top_action.setCheckable(True)
         self.stay_on_top_action.setToolTip("保持主窗口在其他窗口上方")
@@ -1461,23 +1462,47 @@ class StandardWindow(MainWindow):
         self._fit_command_toolbar(contrast)
         self._update_full_window_button()
 
+    def _add_command_separator(self, toolbar: QToolBar) -> None:
+        # Native toolbar separators use platform-specific vertical metrics.
+        # Give the visible rule the same row geometry as the command buttons.
+        wrapper = QWidget(toolbar)
+        wrapper.setFixedWidth(13)
+        wrapper.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        wrapper.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        layout = QHBoxLayout(wrapper)
+        layout.setContentsMargins(6, 0, 6, 6)
+        layout.setSpacing(0)
+        line = QWidget(wrapper)
+        line.setObjectName("commandSeparatorLine")
+        line.setFixedSize(1, 18)
+        line.setBackgroundRole(QPalette.ColorRole.Mid)
+        line.setAutoFillBackground(True)
+        layout.addWidget(line, 0, Qt.AlignmentFlag.AlignCenter)
+        toolbar.addWidget(wrapper)
+        self._command_separators.append((wrapper, line))
+
     def _fit_command_toolbar(self, contrast: bool) -> None:
         toolbar = self.main_toolbar
         commands = [toolbar.widgetForAction(action) for action in toolbar.actions()]
         buttons = [button for button in commands if isinstance(button, QToolButton)]
+        wrappers = [wrapper for wrapper, _line in self._command_separators]
         if contrast:
             # Use native metrics for system high-contrast accessibility.
-            for widget in [toolbar, *buttons]:
+            for widget in [toolbar, *buttons, *wrappers]:
                 widget.setMinimumHeight(0)
                 widget.setMaximumHeight(16777215)
+            for wrapper in wrappers:
+                wrapper.layout().setContentsMargins(6, 0, 6, 0)
             return
-        # QToolBar's platform size hint can include extra native padding.
-        # Bound the actual layout while retaining enough room for icons and text.
+        # Use one row height and one visual center for buttons and separators.
+        # The six-pixel bottom inset moves icon/text and rules up three pixels.
         button_height = max(28, toolbar.iconSize().height() + 8,
                             max((button.fontMetrics().height() + 8 for button in buttons), default=28))
-        for button in buttons:
-            button.setFixedHeight(button_height)
-        toolbar.setFixedHeight(button_height + 10)
+        for widget in [*buttons, *wrappers]:
+            widget.setFixedHeight(button_height)
+        for wrapper in wrappers:
+            wrapper.layout().setContentsMargins(6, 0, 6, 6)
+        toolbar.setFixedHeight(button_height + 6)
         toolbar.updateGeometry()
 
     def _add_empty_rows(self) -> None:

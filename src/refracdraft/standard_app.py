@@ -4,6 +4,46 @@ import os
 import sys
 
 
+def _check_command_toolbar(window) -> dict:
+    """Validate the actual command row, including its painted separator geometry."""
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtWidgets import QToolButton
+
+    toolbar = window.main_toolbar
+    if not window.styleSheet():
+        return {"height": toolbar.height(), "system_contrast": True}
+    buttons = [toolbar.widgetForAction(action) for action in toolbar.actions() if action.isVisible()]
+    buttons = [button for button in buttons if isinstance(button, QToolButton)]
+    expected = max(28, toolbar.iconSize().height() + 8,
+                   max((button.fontMetrics().height() + 8 for button in buttons), default=28))
+    if toolbar.height() != expected + 6:
+        raise ValueError(f"顶部命令栏实际高度异常：{toolbar.height()} px")
+    centers = []
+    for command in buttons:
+        if not command.isVisible() or command.height() < 24 or command.height() < command.fontMetrics().height() + 6:
+            raise ValueError("顶部命令按钮点击区域过小或被隐藏")
+        rect = QRect(command.mapTo(toolbar, QPoint()), command.size())
+        if not toolbar.rect().contains(rect):
+            raise ValueError("顶部命令按钮超出工具栏")
+        centers.append(rect.center().y() - 3)
+    if not centers or max(centers) - min(centers) > 1:
+        raise ValueError(f"顶部命令按钮未共用一条水平中心线：{centers}")
+    separator_centers = []
+    for wrapper, line in window._command_separators:
+        rect = QRect(line.mapTo(toolbar, QPoint()), line.size())
+        if not wrapper.isVisible() or not line.isVisible() or not toolbar.rect().contains(rect):
+            raise ValueError("顶部命令分隔线被隐藏或裁切")
+        if abs(rect.center().y() - centers[0]) > 1:
+            raise ValueError(f"顶部命令与分隔线中心未对齐：{centers[0]} / {rect.center().y()}")
+        separator_centers.append(rect.center().y())
+    if len(separator_centers) != 2:
+        raise ValueError("顶部命令分隔线数量异常")
+    if centers[0] > toolbar.rect().center().y() + 1:
+        raise ValueError("顶部命令内容仍然偏下")
+    return {"height": toolbar.height(), "button_height": expected,
+            "content_centers": centers, "separator_centers": separator_centers}
+
+
 def _smoke_test_welded_output(window) -> None:
     from pathlib import Path
     from tempfile import TemporaryDirectory
@@ -248,6 +288,9 @@ def main() -> None:
         errors = []
         metrics = []
         expected = float(os.environ.get("QT_SCALE_FACTOR", "1"))
+        window.resize(1500, 900)
+        window.show()
+        app.processEvents()
         def inspect():
             dialog = app.activeModalWidget()
             try:
@@ -283,12 +326,15 @@ def main() -> None:
                                 raise ValueError(f"Control too short: {widget.objectName()}")
                         if edit.geometry().intersects(restore.geometry()):
                             raise ValueError("Rule buttons overlap")
+                        toolbar_metrics = _check_command_toolbar(window)
                         metrics.append({"mode": appearance, "theme": theme.currentText(),
                                         "dpi": dialog.logicalDpiX(), "dpr": dialog.devicePixelRatioF(),
-                                        "width": dialog.width(), "height": dialog.height()})
+                                        "width": dialog.width(), "height": dialog.height(),
+                                        "toolbar": toolbar_metrics})
                 if abs(dialog.devicePixelRatioF() - expected) > 0.05:
                     raise ValueError("Requested Qt scale was not applied")
                 dialog.grab().save(f"appearance-{expected:g}x.png")
+                window.main_toolbar.grab().save(f"appearance-toolbar-{expected:g}x.png")
             except Exception as exc:
                 errors.append(str(exc))
             finally:
@@ -621,20 +667,7 @@ def main() -> None:
             window.resize(1500, 900)
             window.show()
             app.processEvents()
-            if window.styleSheet():
-                from PySide6.QtWidgets import QToolButton
-                toolbar = window.main_toolbar
-                buttons = [toolbar.widgetForAction(action) for action in toolbar.actions() if action.isVisible()]
-                buttons = [button for button in buttons if isinstance(button, QToolButton)]
-                expected = max(28, toolbar.iconSize().height() + 8,
-                               max((button.fontMetrics().height() + 8 for button in buttons), default=28))
-                if toolbar.height() != expected + 10 or toolbar.height() > max(38, expected + 10):
-                    raise ValueError(f"顶部命令栏实际高度异常：{toolbar.height()} px")
-                for command in buttons:
-                    if not command.isVisible() or command.height() < 24 or command.height() < command.fontMetrics().height() + 6:
-                        raise ValueError("顶部命令按钮点击区域过小或被隐藏")
-                    if not toolbar.rect().contains(QRect(command.mapTo(toolbar, QPoint()), command.size())):
-                        raise ValueError("顶部命令按钮超出工具栏")
+            _check_command_toolbar(window)
             if window._uses_native_topmost():
                 import ctypes
                 from ctypes import wintypes
