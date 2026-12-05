@@ -1458,7 +1458,27 @@ class StandardWindow(MainWindow):
         ))
         for icon, action in self._command_icons.items():
             action.setIcon(command_icon(palette, icon))
+        self._fit_command_toolbar(contrast)
         self._update_full_window_button()
+
+    def _fit_command_toolbar(self, contrast: bool) -> None:
+        toolbar = self.main_toolbar
+        commands = [toolbar.widgetForAction(action) for action in toolbar.actions()]
+        buttons = [button for button in commands if isinstance(button, QToolButton)]
+        if contrast:
+            # Use native metrics for system high-contrast accessibility.
+            for widget in [toolbar, *buttons]:
+                widget.setMinimumHeight(0)
+                widget.setMaximumHeight(16777215)
+            return
+        # QToolBar's platform size hint can include extra native padding.
+        # Bound the actual layout while retaining enough room for icons and text.
+        button_height = max(28, toolbar.iconSize().height() + 8,
+                            max((button.fontMetrics().height() + 8 for button in buttons), default=28))
+        for button in buttons:
+            button.setFixedHeight(button_height)
+        toolbar.setFixedHeight(button_height + 10)
+        toolbar.updateGeometry()
 
     def _add_empty_rows(self) -> None:
         self._add_module()

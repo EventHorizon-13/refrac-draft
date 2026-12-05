@@ -374,15 +374,6 @@ def main() -> None:
             for button in (window.output_dxf_button, window.output_pdf_button, window.output_project_button):
                 if not button.icon().isNull():
                     raise ValueError("导出按钮应仅显示文字，不应显示图标")
-            if window.styleSheet():
-                toolbar = window.main_toolbar
-                if toolbar.sizeHint().height() > 38:
-                    raise ValueError(f"顶部命令栏过高：{toolbar.sizeHint().height()} px")
-                from PySide6.QtWidgets import QToolButton
-                for command in toolbar.findChildren(QToolButton):
-                    if command.defaultAction() and command.defaultAction().isVisible():
-                        if command.sizeHint().height() < 24:
-                            raise ValueError("顶部命令按钮点击区域过小")
             actions = [action.text() for action in window.main_toolbar.actions() if action.isVisible()]
             if actions[-2:] != ["设置", "关于"]:
                 raise ValueError("设置按钮位置不正确")
@@ -630,6 +621,20 @@ def main() -> None:
             window.resize(1500, 900)
             window.show()
             app.processEvents()
+            if window.styleSheet():
+                from PySide6.QtWidgets import QToolButton
+                toolbar = window.main_toolbar
+                buttons = [toolbar.widgetForAction(action) for action in toolbar.actions() if action.isVisible()]
+                buttons = [button for button in buttons if isinstance(button, QToolButton)]
+                expected = max(28, toolbar.iconSize().height() + 8,
+                               max((button.fontMetrics().height() + 8 for button in buttons), default=28))
+                if toolbar.height() != expected + 10 or toolbar.height() > max(38, expected + 10):
+                    raise ValueError(f"顶部命令栏实际高度异常：{toolbar.height()} px")
+                for command in buttons:
+                    if not command.isVisible() or command.height() < 24 or command.height() < command.fontMetrics().height() + 6:
+                        raise ValueError("顶部命令按钮点击区域过小或被隐藏")
+                    if not toolbar.rect().contains(QRect(command.mapTo(toolbar, QPoint()), command.size())):
+                        raise ValueError("顶部命令按钮超出工具栏")
             if window._uses_native_topmost():
                 import ctypes
                 from ctypes import wintypes

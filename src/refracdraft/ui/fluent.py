@@ -251,7 +251,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
     # Compact command strip; keep horizontal targets and readable icon/text sizes.
     tool_padding = "2px 8px" if fluent else "2px 10px"
     tool_spacing = 2 if fluent else 3
-    tool_height = 22 if fluent else 24
+    tool_height = 20 if fluent else 22
     tool_button_padding = "1px 7px" if fluent else "1px 8px"
     control_height = 20 if fluent else 22
     button_padding = "3px 8px" if fluent else "4px 10px"
