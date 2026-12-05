@@ -392,13 +392,20 @@ def main() -> None:
                 raise ValueError("关于窗口缺少主要贡献者个人主页链接")
             description = about.findChild(QLabel, "aboutDescription")
             if description is None or description.text().splitlines() != [
-                "使用 Python 编写的开源参数化陶瓷纤维模块加工图生成器。", "采用 MIT 许可证发布。"
+                "基于 Python 的开源参数化陶瓷纤维模块加工图生成器，", "采用 MIT 许可证发布。"
             ]:
                 raise ValueError("关于窗口简介未按完整句子分行")
-            if title_label.font().weight() != QFont.Weight.Medium:
+            if title_label.font().weight() != QFont.Weight.DemiBold:
                 raise ValueError("关于窗口标题字重异常")
-            if about.footer_separator.height() != 1:
-                raise ValueError("关于窗口底部分隔线异常")
+            if len(about.info_separators) != 2 or not about.info_panel.isAncestorOf(about.components):
+                raise ValueError("关于窗口信息面板布局异常")
+            about_icon = about.findChild(QLabel, "aboutIcon")
+            if about_icon is None or about_icon.width() != 64 or about_icon.height() != 64:
+                raise ValueError("关于窗口图标尺寸异常")
+            if about_icon.mapTo(about, about_icon.rect().topRight()).x() >= title_label.mapTo(about, title_label.rect().topLeft()).x():
+                raise ValueError("关于窗口图标未置于标题左侧")
+            if 'href="components"' not in about.components_arrow.text():
+                raise ValueError("组件与许可右侧入口异常")
             components = ComponentsDialog(about)
             if components.windowTitle() != "组件与许可" or components.components.count() < 3:
                 raise ValueError("组件与许可独立页面缺少组件")
@@ -457,7 +464,7 @@ def main() -> None:
                 raise ValueError("程序内更新控件初始化异常")
             expected_version = os.environ.get("REFRACDRAFT_EXPECTED_VERSION")
             version_label = about.findChild(QLabel, "versionLabel")
-            if expected_version and (version_label is None or f"v{expected_version} " not in version_label.text()):
+            if expected_version and (version_label is None or f"版本 {expected_version} " not in version_label.text()):
                 raise ValueError("关于窗口没有显示本次构建的版本号")
             build_time = build_time_display()
             build_label = about.findChild(QLabel, "buildTimeLabel")

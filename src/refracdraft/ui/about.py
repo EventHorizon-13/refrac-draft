@@ -6,7 +6,7 @@ from time import monotonic
 
 from PySide6.QtCore import QEvent, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont
-from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QLayout,
+from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QLayout,
                                QProgressBar, QPushButton, QVBoxLayout)
 
 from refracdraft.release import PROJECT_URL, RELEASES_URL, app_version, build_time_display
@@ -48,48 +48,67 @@ class AboutDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(9)
+        layout.setSpacing(12)
         layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         title = QLabel("模块加工图生成器")
         title.setObjectName("aboutTitle")
         font = title.font()
-        font.setWeight(QFont.Weight.Medium)
+        font.setWeight(QFont.Weight.DemiBold)
         if font.pointSizeF() > 0:
-            font.setPointSizeF(max(15.0, font.pointSizeF() + 4.0))
+            font.setPointSizeF(max(14.0, font.pointSizeF() + 3.0))
         else:
-            font.setPixelSize(max(20, font.pixelSize() + 5))
+            font.setPixelSize(max(19, font.pixelSize() + 4))
         title.setFont(font)
         header = QHBoxLayout()
         header.setSpacing(12)
         title_box = QVBoxLayout()
-        title_box.setSpacing(5)
+        title_box.setSpacing(3)
         title_box.addWidget(title)
-        version_label = QLabel(f"v{app_version()} · Windows x64 便携版")
+        version_label = QLabel(f"版本 {app_version()} · Windows x64 便携版")
         version_label.setObjectName("versionLabel")
         version_label.setProperty("role", "secondary")
         title_box.addWidget(version_label)
-        header.addLayout(title_box, 1)
         icon = QLabel()
         icon.setObjectName("aboutIcon")
         icon.setPixmap(QApplication.windowIcon().pixmap(64, 64))
         icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        header.addWidget(icon, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        icon.setFixedSize(64, 64)
+        header.addWidget(icon, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.addLayout(title_box, 1)
         layout.addLayout(header)
 
-        description = QLabel("使用 Python 编写的开源参数化陶瓷纤维模块加工图生成器。\n采用 MIT 许可证发布。")
+        description = QLabel("基于 Python 的开源参数化陶瓷纤维模块加工图生成器，\n采用 MIT 许可证发布。")
         description.setObjectName("aboutDescription")
         description.setWordWrap(True)
         description.setProperty("role", "secondary")
         layout.addWidget(description)
 
-        layout.addSpacing(4)
-        info = QGridLayout()
-        info.setHorizontalSpacing(10)
-        info.setVerticalSpacing(7)
-        info.setColumnStretch(1, 1)
-        contributor_caption = QLabel("主要贡献：")
-        contributor_caption.setProperty("role", "secondary")
-        info.addWidget(contributor_caption, 0, 0)
+        self.info_panel = QFrame()
+        self.info_panel.setObjectName("aboutInfoPanel")
+        panel_layout = QVBoxLayout(self.info_panel)
+        panel_layout.setContentsMargins(12, 10, 12, 10)
+        panel_layout.setSpacing(8)
+        self.info_separators = []
+
+        def add_separator():
+            line = QFrame()
+            line.setObjectName("aboutInfoSeparator")
+            line.setFrameShape(QFrame.Shape.NoFrame)
+            line.setFixedHeight(1)
+            self.info_separators.append(line)
+            panel_layout.addWidget(line)
+
+        def add_info_row(caption, value):
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            label = QLabel(caption)
+            label.setProperty("role", "secondary")
+            row.addWidget(label)
+            row.addStretch(1)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(value)
+            panel_layout.addLayout(row)
+
         self.contributor_link = QLabel()
         self.contributor_link.setObjectName("contributorLink")
         self.contributor_link.setTextFormat(Qt.TextFormat.RichText)
@@ -97,14 +116,12 @@ class AboutDialog(QDialog):
                                                        Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         self.contributor_link.setOpenExternalLinks(True)
         self.contributor_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        info.addWidget(self.contributor_link, 0, 1)
-        build_caption = QLabel("编译时间：")
-        build_caption.setProperty("role", "secondary")
-        info.addWidget(build_caption, 1, 0)
+        add_info_row("主要贡献", self.contributor_link)
+        add_separator()
         build_label = QLabel(build_time_display() or "未记录")
         build_label.setObjectName("buildTimeLabel")
-        info.addWidget(build_label, 1, 1)
-        layout.addLayout(info)
+        add_info_row("编译时间", build_label)
+        add_separator()
 
         self.components = QLabel()
         self.components.setObjectName("componentsLink")
@@ -113,7 +130,17 @@ class AboutDialog(QDialog):
                                                 Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
         self.components.linkActivated.connect(lambda _href: self._show_components())
         self.components.setCursor(Qt.CursorShape.PointingHandCursor)
-        layout.addWidget(self.components)
+        self.components_arrow = QLabel()
+        self.components_arrow.setTextFormat(Qt.TextFormat.RichText)
+        self.components_arrow.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        self.components_arrow.linkActivated.connect(lambda _href: self._show_components())
+        self.components_arrow.setCursor(Qt.CursorShape.PointingHandCursor)
+        components_row = QHBoxLayout()
+        components_row.addWidget(self.components)
+        components_row.addStretch(1)
+        components_row.addWidget(self.components_arrow)
+        panel_layout.addLayout(components_row)
+        layout.addWidget(self.info_panel)
 
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -124,12 +151,6 @@ class AboutDialog(QDialog):
         self.progress.setRange(0, 100)
         self.progress.hide()
         layout.addWidget(self.progress)
-        layout.addSpacing(2)
-        self.footer_separator = QFrame()
-        self.footer_separator.setObjectName("aboutFooterSeparator")
-        self.footer_separator.setFrameShape(QFrame.Shape.NoFrame)
-        self.footer_separator.setFixedHeight(1)
-        layout.addWidget(self.footer_separator)
         actions = QHBoxLayout()
         self.check = QPushButton("检查更新")
         self.check.clicked.connect(self._check_updates)
@@ -183,10 +204,24 @@ class AboutDialog(QDialog):
         else:
             link = palette.color(palette.ColorRole.Link).name()
         bg, fg = QColor(window), QColor(ink)
-        amount = 0.14
-        stroke = QColor(*(round(a + (b - a) * amount) for a, b in zip(bg.getRgb()[:3], fg.getRgb()[:3]))).name()
-        self.footer_separator.setStyleSheet(f"QFrame#aboutFooterSeparator {{ background: {stroke}; border: 0; }}")
-        self.components.setText(f'<a style="color:{link}; text-decoration:none" href="components">组件与许可</a>')
+
+        def blend(amount):
+            return QColor(*(round(a + (b - a) * amount)
+                            for a, b in zip(bg.getRgb()[:3], fg.getRgb()[:3]))).name()
+
+        # Respect system high contrast instead of using a subtle card color.
+        if self.styleSheet():
+            card = blend(0.045 if bg.lightness() < 128 else 0.025)
+            stroke = blend(0.10)
+        else:
+            card = palette.base().color().name()
+            stroke = palette.mid().color().name()
+        self.info_panel.setStyleSheet(
+            f"QFrame#aboutInfoPanel {{ background: {card}; border: 1px solid {stroke}; border-radius: 8px; }}")
+        for line in self.info_separators:
+            line.setStyleSheet(f"QFrame#aboutInfoSeparator {{ background: {stroke}; border: 0; }}")
+        self.components.setText(f'<a style="color:{ink}; text-decoration:none" href="components">组件与许可</a>')
+        self.components_arrow.setText(f'<a style="color:{ink}; text-decoration:none; font-size:16px" href="components">›</a>')
         self.contributor_link.setText(f'<a style="color:{link}; text-decoration:none" href="https://github.com/EventHorizon-13">EventHorizon-13</a>')
 
     def _show_components(self):
