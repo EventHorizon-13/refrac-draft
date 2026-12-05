@@ -1772,3 +1772,16 @@ def test_generated_shx_builds_only_missing_pages_without_full_dxf_roundtrip(monk
     assert built == [1]
     assert rendered == [2]
     assert cache.reused_page_indices == (0, 2)
+
+
+def test_editable_rules_creates_default_and_backs_up_existing_file(tmp_path):
+    from refracdraft.rules import load_rules, prepare_editable_rules
+    path = prepare_editable_rules(tmp_path)
+    assert path.name == "rules.toml"
+    assert not path.with_suffix(".toml.bak").exists()
+    load_rules(path)
+    original = b"# user configuration\n[menus]\n"
+    path.write_bytes(original)
+    assert prepare_editable_rules(tmp_path) == path
+    assert path.read_bytes() == original
+    assert path.with_suffix(".toml.bak").read_bytes() == original

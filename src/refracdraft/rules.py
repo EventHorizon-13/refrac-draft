@@ -354,6 +354,19 @@ def active_rules() -> Rules:
     return load_rules(path) if path.exists() else default_rules()
 
 
+def prepare_editable_rules(directory: Path | None = None) -> Path:
+    """Create the editable configuration only if absent; back up before editing."""
+    from shutil import copy2
+
+    path = (directory if directory is not None else application_directory()) / "rules.toml"
+    if path.exists():
+        copy2(path, path.with_suffix(".toml.bak"))
+    else:
+        with path.open("xb") as target:
+            target.write(_DEFAULT_FILE.read_bytes())
+    return path
+
+
 def rule_file_path(filename: str) -> Path:
     return (application_directory() / filename).resolve()
 

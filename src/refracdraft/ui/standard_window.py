@@ -99,6 +99,7 @@ from refracdraft.exporters.pdf_preview import render_pdf_preview
 from refracdraft.exporters.project import export_complete_project, project_output_paths
 from refracdraft.release import app_version
 from refracdraft.resources import application_directory
+from refracdraft.rules import prepare_editable_rules
 from refracdraft.reference.library import ReferenceLibrary
 from refracdraft.standard import ensure_standard_project
 from refracdraft.standard_sheet import (
@@ -1711,6 +1712,17 @@ class StandardWindow(MainWindow):
         primary.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         sample_layout.addWidget(primary)
         layout.addWidget(sample)
+        advanced = QLabel("高级设置")
+        advanced.setProperty("role", "heading")
+        layout.addWidget(advanced)
+        advanced_hint = QLabel("编辑规则文件可调整默认参数、规格选项和出图规则。修改后需重启软件。")
+        advanced_hint.setWordWrap(True)
+        advanced_hint.setProperty("role", "secondary")
+        layout.addWidget(advanced_hint)
+        edit_rules = QPushButton("编辑 rules.toml…")
+        edit_rules.setObjectName("editRulesButton")
+        edit_rules.clicked.connect(lambda _checked=False: self._edit_rules_file(dialog))
+        layout.addWidget(edit_rules)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确定")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
@@ -1739,6 +1751,27 @@ class StandardWindow(MainWindow):
             self._appearance_mode, self._appearance_theme = previous
             self._refresh_theme()
         dialog.deleteLater()
+
+    def _edit_rules_file(self, parent: QWidget | None = None) -> None:
+        owner = parent or self
+        path = application_directory() / "rules.toml"
+        answer = QMessageBox.warning(
+            owner, "高级设置 · 编辑规则",
+            "修改规则会影响默认材料、锚固件自动选长、尺寸和加工图输出。"
+            "\n\n错误的配置可能导致软件无法启动或图纸错误，请仅在了解规则含义时修改。"
+            "\n\n现有文件会备份为 rules.toml.bak。保存后请重启软件，并复核生成的图纸。"
+            f"\n\n文件位置：{path}\n\n是否继续？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            path = prepare_editable_rules()
+            if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
+                raise OSError("系统未能打开 TOML 文件，请使用文本编辑器手动打开。")
+        except OSError as exc:
+            QMessageBox.warning(owner, "无法打开规则文件", f"{path}\n{exc}")
 
     def _show_about(self) -> None:
         dialog = AboutDialog(self)
