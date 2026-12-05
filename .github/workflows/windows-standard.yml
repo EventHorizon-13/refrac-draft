@@ -125,6 +125,27 @@ jobs:
             }
             throw "Packaged application exited with code $($process.ExitCode)."
           }
+      - name: Check settings layout at 100 to 200 percent DPI
+        shell: pwsh
+        run: |
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:REFRACDRAFT_DPI_SMOKE = "1"
+          $exe = Join-Path $PWD "dist/RefracDraft-Standard/RefracDraft-Standard.exe"
+          foreach ($scale in @("1", "1.25", "1.5", "1.75", "2")) {
+            $env:QT_SCALE_FACTOR = $scale
+            Remove-Item "RefracDraft-Standard-smoke-error.txt" -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -Wait -PassThru
+            if ($process.ExitCode -ne 0) {
+              if (Test-Path "RefracDraft-Standard-smoke-error.txt") { Get-Content "RefracDraft-Standard-smoke-error.txt" }
+              throw "Settings layout failed at Qt scale $scale"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Settings-DPI-validation
+          path: appearance-*
+          if-no-files-found: warn
       - name: Add portable instructions
         if: always()
         shell: pwsh

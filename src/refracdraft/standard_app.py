@@ -238,6 +238,64 @@ def main() -> None:
     if recovery:
         window.setWindowTitle(window.windowTitle() + " · 本次使用默认规则")
         window._append_log("规则文件无效，本次使用默认规则。原文件保留，请修复并重启后复核图纸。", error=True)
+    if smoke and os.environ.get("REFRACDRAFT_DPI_SMOKE") == "1":
+        from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFrame, QPushButton
+        import json
+        errors = []
+        metrics = []
+        expected = float(os.environ.get("QT_SCALE_FACTOR", "1"))
+        def inspect():
+            dialog = app.activeModalWidget()
+            try:
+                if not isinstance(dialog, QDialog):
+                    raise ValueError("Settings dialog did not open")
+                mode = dialog.findChild(QComboBox, "appearanceMode")
+                theme = dialog.findChild(QComboBox, "appearanceTheme")
+                preview = dialog.findChild(QFrame, "appearancePreview")
+                hint = dialog.findChild(QLabel, "advancedRulesHint")
+                warning = dialog.findChild(QLabel, "advancedRulesWarning")
+                edit = dialog.findChild(QPushButton, "editRulesButton")
+                restore = dialog.findChild(QPushButton, "restoreRulesButton")
+                buttons = dialog.findChild(QDialogButtonBox)
+                if not all((mode, theme, preview, hint, warning, edit, restore, buttons)):
+                    raise ValueError("Missing settings controls")
+                for appearance in ("light", "dark"):
+                    mode.setCurrentIndex(mode.findData(appearance))
+                    for index in range(theme.count()):
+                        theme.setCurrentIndex(index)
+                        dialog.resize(dialog.minimumSize())
+                        dialog.layout().activate()
+                        app.processEvents()
+                        rows = (mode, theme, preview, hint, warning, edit, buttons)
+                        rects = [QRect(widget.mapTo(dialog, QPoint(0, 0)), widget.size()) for widget in rows]
+                        for before, after in zip(rects, rects[1:]):
+                            if before.bottom() >= after.top():
+                                raise ValueError(f"Settings overlap: {appearance}/{theme.currentText()} {before} {after}")
+                        for widget, rect in zip(rows, rects):
+                            if not dialog.rect().contains(rect):
+                                raise ValueError(f"Control outside dialog: {widget.objectName()}")
+                            if widget.height() < widget.minimumSizeHint().height():
+                                raise ValueError(f"Control too short: {widget.objectName()}")
+                        if edit.geometry().intersects(restore.geometry()):
+                            raise ValueError("Rule buttons overlap")
+                        metrics.append({"mode": appearance, "theme": theme.currentText(),
+                                        "dpi": dialog.logicalDpiX(), "dpr": dialog.devicePixelRatioF(),
+                                        "width": dialog.width(), "height": dialog.height()})
+                if abs(dialog.devicePixelRatioF() - expected) > 0.05:
+                    raise ValueError("Requested Qt scale was not applied")
+                dialog.grab().save(f"appearance-{expected:g}x.png")
+            except Exception as exc:
+                errors.append(str(exc))
+            finally:
+                if isinstance(dialog, QDialog):
+                    dialog.reject()
+        QTimer.singleShot(0, inspect)
+        window._edit_appearance()
+        Path(f"appearance-{expected:g}x.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
+        if errors:
+            Path("RefracDraft-Standard-smoke-error.txt").write_text("\n".join(errors), encoding="utf-8")
+            return 1
+        return 0
     if smoke:
         trace.write_text("window created\n", encoding="utf-8")
         try:
