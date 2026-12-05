@@ -248,10 +248,11 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
     tag_bg = PIGMENT_RAMPS["mauve"][900 if dark else 100]
     # The original 0.6.0 density and control outlines are theme-specific.
     # Keep the modern dropdowns, preview layout, and neutral text policy.
-    tool_padding = "3px 8px" if fluent else "6px 10px"
+    # Compact command strip; keep horizontal targets and readable icon/text sizes.
+    tool_padding = "2px 8px" if fluent else "2px 10px"
     tool_spacing = 2 if fluent else 3
     tool_height = 22 if fluent else 24
-    tool_button_padding = "3px 7px" if fluent else "4px 8px"
+    tool_button_padding = "1px 7px" if fluent else "1px 8px"
     control_height = 20 if fluent else 22
     button_padding = "3px 8px" if fluent else "4px 10px"
     input_padding = "3px 7px" if fluent else "4px 7px"
@@ -297,7 +298,7 @@ def editor_theme(system: QPalette, *, contrast: bool = False,
             background: {window}; border: 0; border-bottom: 1px solid {stroke};
             padding: {tool_padding}; spacing: {tool_spacing}px;
         }}
-        QToolBar::separator {{ width: 1px; background: {stroke}; margin: 6px 6px; }}
+        QToolBar::separator {{ width: 1px; background: {stroke}; margin: 3px 6px; }}
         QToolBar QToolButton {{
             min-height: {tool_height}px; padding: {tool_button_padding}; border: 1px solid transparent;
             border-radius: {radius}px; color: {text};

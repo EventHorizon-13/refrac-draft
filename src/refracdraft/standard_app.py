@@ -373,6 +373,15 @@ def main() -> None:
             for button in (window.output_dxf_button, window.output_pdf_button, window.output_project_button):
                 if not button.icon().isNull():
                     raise ValueError("导出按钮应仅显示文字，不应显示图标")
+            if window.styleSheet():
+                toolbar = window.main_toolbar
+                if toolbar.sizeHint().height() > 38:
+                    raise ValueError(f"顶部命令栏过高：{toolbar.sizeHint().height()} px")
+                from PySide6.QtWidgets import QToolButton
+                for command in toolbar.findChildren(QToolButton):
+                    if command.defaultAction() and command.defaultAction().isVisible():
+                        if command.sizeHint().height() < 24:
+                            raise ValueError("顶部命令按钮点击区域过小")
             actions = [action.text() for action in window.main_toolbar.actions() if action.isVisible()]
             if actions[-2:] != ["设置", "关于"]:
                 raise ValueError("设置按钮位置不正确")
