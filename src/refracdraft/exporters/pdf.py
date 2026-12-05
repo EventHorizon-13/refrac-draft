@@ -482,7 +482,6 @@ def _export_pdf_with_shx(
     keep_page: Callable[[int, bytes], None] | None = None,
     *,
     page_builder: Callable[[int], ezdxf.document.Drawing] | None = None,
-    previous_pdf: bytes | None = None,
 ) -> Path:
     node, script, exporter_dir = exporter
     reused = cached_pages or {}
@@ -593,11 +592,8 @@ def _export_pdf_with_shx(
 
     progress("正在合并并保存 PDF…")
     temporary_pdf = temp_dir / "rendered-shx.pdf"
-    incremental = previous_pdf is not None
-    with (pymupdf.open(stream=previous_pdf, filetype="pdf") if incremental else pymupdf.open()) as merged:
+    with pymupdf.open() as merged:
         for index, page in enumerate(document.pages):
-            if incremental and index in reused:
-                continue
             if index in reused:
                 one_page = pymupdf.open(stream=reused[index], filetype="pdf")
             elif keep_page is not None:
@@ -608,7 +604,7 @@ def _export_pdf_with_shx(
                 one_page = pymupdf.open(jobs[index])
             with one_page:
                 _fix_shx_page_scale(one_page[0], page.scale_denominator)
-                _insert_or_replace_page(merged, one_page, index, incremental)
+                merged.insert_pdf(one_page)
         merged.set_metadata({
             "title": document.project_name,
             "author": "RefracDraft",
@@ -629,16 +625,6 @@ def _configure_cjk_fonts(context: RenderContext, font_path: Path | None) -> None
     for style_name in tuple(context.fonts):
         context.fonts[style_name] = font_face
     context.fonts["standard"] = font_face
-
-
-def _insert_or_replace_page(merged, one_page, index: int, replace_page: bool) -> None:
-    if replace_page:
-        # Save a fresh file with garbage collection, not an append-only PDF
-        # revision containing obsolete engineering details.
-        merged.insert_pdf(one_page, start_at=index)
-        merged.delete_page(index + 1)
-    else:
-        merged.insert_pdf(one_page)
 
 
 def _render_page(
@@ -912,9 +898,6 @@ def export_pdf(
                 reference_document=shared_reference,
             )
 
-    # Reuse the assembled PDF only when the rendering context and pagination match.
-    previous_pdf = (page_cache.finished_pdf if page_cache is not None
-                    and context == page_cache.context and reused and missing_pages else None)
     with TemporaryDirectory(prefix="refracdraft-pdf-", dir=output_path.parent) as temp_dir:
         if main_shx is not None and exporter is not None:
             _export_pdf_with_shx(
@@ -932,7 +915,6 @@ def export_pdf(
                 reused,
                 retain if page_cache is not None else None,
                 page_builder=page_builder,
-                previous_pdf=previous_pdf,
             )
         else:
             pages = [(index, document.pages[index].scale_denominator, page_y)
@@ -948,21 +930,18 @@ def export_pdf(
                 report_page(len(reused), page_count)
                 render_context = nullcontext(iter(()))
             temporary_pdf = Path(temp_dir) / "rendered.pdf"
-            incremental = previous_pdf is not None
-            with render_context as rendered, (pymupdf.open(stream=previous_pdf, filetype="pdf") if incremental else pymupdf.open()) as merged:
+            with render_context as rendered, pymupdf.open() as merged:
                 for index in range(page_count):
-                    if incremental and index in reused:
-                        continue
                     if index in reused:
                         page_bytes = reused[index]
                     else:
                         page_bytes = next(rendered)
                         retain(index, page_bytes)
                     with pymupdf.open(stream=page_bytes, filetype="pdf") as one_page:
-                        _insert_or_replace_page(merged, one_page, index, incremental)
+                        merged.insert_pdf(one_page)
                 report("正在保存 PDF…")
-                for page_index in (missing_pages if incremental else range(page_count)):
-                    _add_searchable_text_layer(merged[page_index], document, page_index, selected_font_path)
+                for page_index, page in enumerate(merged):
+                    _add_searchable_text_layer(page, document, page_index, selected_font_path)
                 merged.set_metadata({
                     "title": document.project_name,
                     "author": "RefracDraft",

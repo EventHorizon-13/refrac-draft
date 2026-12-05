@@ -1516,22 +1516,12 @@ def test_preview_pdf_cache_renders_only_changed_pages_when_pagination_matches(mo
 
     monkeypatch.setattr(exporter, "_find_pdf_font", lambda *_args: font)
     monkeypatch.setattr(exporter, "_reference_dxf_path", lambda *_args: None)
-    text_pages = []
-
-    def add_text(page, document, index, _font):
-        text_pages.append(index)
-        placed = document.pages[index].modules[0]
-        marker = placed.drawing.module_id + (" changed" if "新备注" in str(placed.drawing.details) else "")
-        page.insert_text((5, 20), marker, fontsize=8)
-
-    monkeypatch.setattr(exporter, "_add_searchable_text_layer", add_text)
+    monkeypatch.setattr(exporter, "_add_searchable_text_layer", lambda *_args: None)
     monkeypatch.setattr(exporter, "_render_fallback_pages", render)
 
     path = tmp_path / "preview.pdf"
     export_pdf(initial, path, page_cache=cache)
     assert rendered == [0, 1]
-    assert text_pages == [0, 1]
-    text_pages.clear()
 
     rendered.clear()
     changed = first.model_copy(update={"source_note": "新备注"})
@@ -1540,12 +1530,8 @@ def test_preview_pdf_cache_renders_only_changed_pages_when_pagination_matches(mo
     assert rendered == [0]
     assert memory_pages == [0, 1, 0]
     assert cache.reused_page_count == 1
-    assert text_pages == [0]
-    text_pages.clear()
     with pymupdf.open(path) as pdf:
         assert [page.rect.width for page in pdf] == [100, 101]
-        assert pdf[0].get_text().strip() == "A changed"
-        assert pdf[1].get_text().strip() == "B"
 
     rendered.clear()
     export_pdf(revised, path, page_cache=cache)

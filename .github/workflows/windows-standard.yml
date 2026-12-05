@@ -205,6 +205,15 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify full regression suite before formal release
+        run: |
+          python -m pip install -e ".[dev]"
+          mkdir -p assets/fonts
+          curl -L --fail --retry 3 https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/SimplifiedChinese/SourceHanSansSC-Regular.otf -o assets/fonts/SourceHanSansSC-Regular.otf
+          python -m pytest -q
       - uses: actions/download-artifact@v4
         with:
           name: RefracDraft-Standard-Windows-x64-portable
