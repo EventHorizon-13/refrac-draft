@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: 75d01827d1a0d98beaebd0adff2329e3580bbc8b
+          ref: c7277689a32a6de797c0da39d0a8a993777af711
           path: baseline
       - uses: actions/setup-python@v5
         with:
@@ -30,7 +30,7 @@ jobs:
           mkdir -p benchmark-input results
           cp src/refracdraft/default_rules.toml benchmark-input/rules.toml
           curl -L --fail --retry 3 https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/SimplifiedChinese/SourceHanSansSC-Regular.otf -o benchmark-input/SourceHanSansSC-Regular.otf
-      - name: Benchmark v0.8.13
+      - name: Benchmark v0.8.14
         run: |
           PYTHONPATH="$PWD/baseline/src" python scripts/benchmark_pdf.py --rules-directory "$PWD/benchmark-input" --font "$PWD/benchmark-input/SourceHanSansSC-Regular.otf" --reference "$PWD/references/示例.dxf" --pages 12 --output results/baseline.json
       - name: Benchmark development build
@@ -43,7 +43,7 @@ jobs:
           from pathlib import Path
           a = json.loads(Path("results/baseline.json").read_text())
           b = json.loads(Path("results/current.json").read_text())
-          rows = ["| Scenario (12 pages, 1 worker) | v0.8.13 (s) | Development (s) | Speedup |", "|---|---:|---:|---:|"]
+          rows = ["| Scenario (12 pages, 1 worker) | v0.8.14 (s) | Development (s) | Speedup |", "|---|---:|---:|---:|"]
           for key in ("full_dxf_export", "cold_pdf", "single_page_change", "unchanged_pdf"):
               x, y = a[key]["seconds"], b[key]["seconds"]
               rows.append(f"| {key} | {x:.4f} | {y:.4f} | {x / y:.2f}x |")

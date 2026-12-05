@@ -60,7 +60,7 @@ def main():
             stage.clear()
             path = root / f"{label}.pdf"
             with ExitStack() as stack:
-                for name in ("build_dxf_document", "export_dxf", "_render_page"):
+                for name in ("build_dxf_document", "export_dxf", "_render_page", "_add_searchable_text_layer", "_fit_fallback_template_text", "_insert_or_replace_page"):
                     fn = getattr(pdf_module, name, None)
                     if fn is not None:
                         stack.enter_context(patch.object(pdf_module, name, timed(name, fn)))
