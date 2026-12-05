@@ -24,8 +24,8 @@ def _check_command_toolbar(window) -> dict:
             raise ValueError("顶部命令按钮点击区域过小或被隐藏")
         rect = QRect(command.mapTo(toolbar, QPoint()), command.size())
         if not toolbar.rect().contains(rect):
-            raise ValueError("顶部命令按钮超出工具栏")
-        centers.append(rect.center().y() - 3)
+            raise ValueError(f"顶部命令按钮超出工具栏：{command.text()} {rect} / {toolbar.rect()}")
+        centers.append(rect.center().y())
     if not centers or max(centers) - min(centers) > 1:
         raise ValueError(f"顶部命令按钮未共用一条水平中心线：{centers}")
     separator_centers = []
@@ -38,8 +38,8 @@ def _check_command_toolbar(window) -> dict:
         separator_centers.append(rect.center().y())
     if len(separator_centers) != 2:
         raise ValueError("顶部命令分隔线数量异常")
-    if centers[0] > toolbar.rect().center().y() + 1:
-        raise ValueError("顶部命令内容仍然偏下")
+    if abs(centers[0] - (toolbar.rect().center().y() - 3)) > 1:
+        raise ValueError(f"顶部命令内容未正确上移：{centers[0]} / {toolbar.rect().center().y()}")
     return {"height": toolbar.height(), "button_height": expected,
             "content_centers": centers, "separator_centers": separator_centers}
 
