@@ -570,6 +570,8 @@ class ParameterTable(QTableWidget):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(0, PROFILE_COLUMN + 1, parent)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.horizontalScrollBar().setSingleStep(16)
         self._fill_source: tuple[int, int, int, int] | None = None
         self._fill_target: tuple[int, int] | None = None
         self._fill_dragging = False
@@ -919,21 +921,22 @@ class ParameterTable(QTableWidget):
         super().keyPressEvent(event)
 
     def wheelEvent(self, event) -> None:
-        if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            pixel_delta = event.pixelDelta().y() or event.pixelDelta().x()
-            angle_delta = event.angleDelta().y() or event.angleDelta().x()
+        shifted = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        pixels, angles = event.pixelDelta(), event.angleDelta()
+        # Native horizontal gestures take precedence; Shift converts vertical wheels.
+        if shifted or pixels.x() or angles.x():
+            pixel_delta = pixels.x() or (pixels.y() if shifted else 0)
+            angle_delta = angles.x() or (angles.y() if shifted else 0)
+            bar = self.horizontalScrollBar()
             if pixel_delta:
-                steps = max(1, round(abs(pixel_delta) / 20))
-                direction = 1 if pixel_delta > 0 else -1
+                distance = pixel_delta
             elif angle_delta:
                 lines = max(1, QApplication.wheelScrollLines())
-                steps = max(1, round(abs(angle_delta) / 120 * lines))
-                direction = 1 if angle_delta > 0 else -1
+                distance = round(angle_delta / 120 * lines * bar.singleStep())
             else:
                 event.ignore()
                 return
-            bar = self.horizontalScrollBar()
-            bar.setValue(bar.value() - direction * steps * bar.singleStep())
+            bar.setValue(bar.value() - distance)
             event.accept()
             return
         super().wheelEvent(event)

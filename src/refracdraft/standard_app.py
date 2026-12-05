@@ -939,6 +939,32 @@ def main() -> None:
             ))
             if scroll_bar.value() <= 0:
                 raise ValueError("Shift+滚轮未横向滚动参数表")
+            from PySide6.QtWidgets import QAbstractItemView
+            if table.horizontalScrollMode() != QAbstractItemView.ScrollMode.ScrollPerPixel:
+                raise ValueError("参数表横向滚动不是像素模式")
+            scroll_bar.setValue(0)
+            if scroll_bar.maximum() < 16:
+                raise ValueError("横向滚动验证的视口范围不足")
+            first_before = table.horizontalHeader().sectionViewportPosition(0)
+            scroll_bar.setValue(1)
+            if table.horizontalHeader().sectionViewportPosition(0) != first_before - 1:
+                raise ValueError("横向滚动条不能逐像素移动")
+            scroll_bar.setValue(0)
+            for pixel_delta, modifier, expected in (
+                (QPoint(-7, 0), Qt.KeyboardModifier.NoModifier, 7),
+                (QPoint(0, -9), Qt.KeyboardModifier.ShiftModifier, 9),
+            ):
+                before = scroll_bar.value()
+                QApplication.sendEvent(table.viewport(), QWheelEvent(
+                    QPointF(position), QPointF(table.viewport().mapToGlobal(position)),
+                    pixel_delta, QPoint(), Qt.MouseButton.NoButton, modifier,
+                    Qt.ScrollPhase.ScrollUpdate, False,
+                ))
+                if scroll_bar.value() != before + expected:
+                    raise ValueError("触控板横向滚动未按原始像素距离移动")
+            scroll_bar.setValue(scroll_bar.maximum())
+            if table.horizontalHeader().length() - table.horizontalHeader().offset() > table.viewport().width():
+                raise ValueError("参数表无法滚动至最右侧")
             scroll_bar.setValue(0)
             window.resize(normal_size)
             app.processEvents()
