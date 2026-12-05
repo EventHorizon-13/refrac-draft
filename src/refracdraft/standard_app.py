@@ -113,8 +113,10 @@ def _smoke_test_welded_output(window) -> None:
                     raise ValueError("PDF 缺少 0.25 mm 模块轮廓或图框线宽")
 
     window.drawing_document = drawing
-    window.page_spin.setMaximum(2)
+    window.page_spin.set_page_count(2)
     window.page_spin.setValue(1)
+    if window.page_spin.text() != "1/2":
+        raise ValueError("分页控件未显示当前页/总页数")
     window._show_selected_page(1)
     table = window.parameter_table
     id_column = COLUMN_INDEX["module_id"]
@@ -124,6 +126,8 @@ def _smoke_test_welded_output(window) -> None:
     QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=table.visualItemRect(module_cell).center())
     if window.page_spin.value() != 2 or window.preview._highlighted_module != "W2":
         raise ValueError("点击编号未跳到 1:20 图页并高亮对应模块")
+    if window.page_spin.text() != "2/2":
+        raise ValueError("自动翻页后页码显示未更新")
     length_column = COLUMN_INDEX["length_mm"]
     for row, column, page, module in ((0, length_column, 1, "W1"),
                                        (1, length_column, 2, "W2"),
@@ -332,6 +336,29 @@ def main() -> None:
             from PySide6.QtWidgets import QAbstractSpinBox, QCheckBox, QDialog, QDialogButtonBox
             if window.page_spin.buttonSymbols() != QAbstractSpinBox.ButtonSymbols.NoButtons:
                 raise ValueError("页码输入框仍显示上下按钮")
+            from refracdraft.ui.main_window import PageSpinBox
+            from PySide6.QtTest import QTest
+            from PySide6.QtCore import Qt
+            from PySide6.QtWidgets import QLabel
+            if any(label.text() == "页码" for label in window.page_controls.findChildren(QLabel)):
+                raise ValueError("分页控件仍显示页码文字标签")
+            pager = PageSpinBox()
+            pager.setMinimum(1)
+            pager.set_page_count(11)
+            pager.setValue(1)
+            if pager.text() != "1/11":
+                raise ValueError("多页页码格式错误")
+            pager.selectAll()
+            QTest.keyClicks(pager, "11")
+            QTest.keyClick(pager, Qt.Key.Key_Return)
+            if pager.value() != 11 or pager.text() != "11/11":
+                raise ValueError("页码手动输入跳转失败")
+            pager.set_page_count(3)
+            if pager.text() != "3/3":
+                raise ValueError("总页数缩减后页码未同步")
+            pager.set_page_count(1)
+            if pager.text() != "1/1":
+                raise ValueError("单页页码未重置")
             if window.parameter_table.verticalHeader().defaultAlignment() != Qt.AlignmentFlag.AlignCenter:
                 raise ValueError("行号没有居中")
             from PySide6.QtWidgets import QPushButton

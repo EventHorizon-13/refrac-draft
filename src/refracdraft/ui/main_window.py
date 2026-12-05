@@ -75,6 +75,12 @@ ANCHOR_LABELS = ["模块编号", "有无锚固件", "锚固件类型", "锚固�
 class PageSpinBox(QSpinBox):
     """Page selector whose step buttons follow document order from top to bottom."""
 
+    def set_page_count(self, count: int) -> None:
+        total = max(1, count)
+        self.setMaximum(total)
+        self.setSuffix(f"/{total}")
+        self.updateGeometry()
+
     def stepBy(self, steps: int) -> None:
         super().stepBy(-steps)
 
