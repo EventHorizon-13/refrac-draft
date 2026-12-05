@@ -195,7 +195,7 @@ def main() -> None:
     app = QApplication([sys.argv[0]] if smoke else sys.argv)
     app.setOrganizationName("EventHorizon")
     app.setApplicationName("RefracDraft Standard")
-    _check_rules("RefracDraft-Standard-smoke-error.txt" if smoke else None)
+    recovery = _check_rules("RefracDraft-Standard-smoke-error.txt" if smoke else None)
 
     from refracdraft.domain.models import Project
     from refracdraft.exporters.pdf import _find_pdf_font
@@ -235,6 +235,9 @@ def main() -> None:
         font.setFamilies(families)
         app.setFont(font)
     window = StandardWindow()
+    if recovery:
+        window.setWindowTitle(window.windowTitle() + " · 本次使用默认规则")
+        window._append_log("规则文件无效，本次使用默认规则。原文件保留，请修复并重启后复核图纸。", error=True)
     if smoke:
         trace.write_text("window created\n", encoding="utf-8")
         try:

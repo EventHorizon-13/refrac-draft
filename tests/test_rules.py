@@ -204,3 +204,35 @@ def test_pin_geometry_matches_row_length_and_leaves_board_symbol_alone(tmp_path,
     for view_lines in (lines[:front_count], lines[front_count:front_count + side_count]):
         ys = [y for line in view_lines for (y,) in line.get_points("y")]
         assert max(ys) - min(ys) == pytest.approx(275)
+
+
+def test_invalid_rules_can_use_defaults_without_overwriting_file(tmp_path):
+    # Test the same environment inheritance used by spawn-mode PDF workers.
+    source = Path(__file__).resolve().parents[1] / "src"
+    path = tmp_path / "rules.toml"
+    original = b"[drawing]\ndimension_text_mm = -1\n"
+    path.write_bytes(original)
+    code = """
+from pathlib import Path
+import os, subprocess, sys
+import refracdraft.rules as rules
+rules.application_directory = lambda: Path(sys.argv[1])
+try:
+    rules.active_rules()
+except rules.RuleConfigError:
+    pass
+else:
+    raise AssertionError("invalid rules accepted")
+assert rules.use_default_rules_for_session() == rules.default_rules()
+assert rules.active_rules() == rules.default_rules()
+assert rules.using_default_rules_session()
+from refracdraft.drawing.layout import DIMENSION_TEXT_SIZE_MM
+assert DIMENSION_TEXT_SIZE_MM == rules.default_rules().drawing.dimension_text_mm
+subprocess.run([sys.executable, "-c", "from refracdraft.rules import active_rules, default_rules; assert active_rules() == default_rules()"], check=True)
+"""
+    env = {**os.environ, "PYTHONPATH": str(source)}
+    env.pop("REFRACDRAFT_DEFAULT_RULES_SESSION", None)
+    result = subprocess.run([sys.executable, "-c", code, str(tmp_path)], env=env,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert path.read_bytes() == original

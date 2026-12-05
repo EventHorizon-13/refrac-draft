@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import cache
+import os
 from pathlib import Path
 import re
 from string import Formatter
@@ -348,8 +349,25 @@ def load_rules(path: Path) -> Rules:
     return _validate_rules(values, path)
 
 
+_DEFAULT_SESSION_ENV = "REFRACDRAFT_DEFAULT_RULES_SESSION"
+
+
+def using_default_rules_session() -> bool:
+    return os.environ.get(_DEFAULT_SESSION_ENV) == "1"
+
+
+def use_default_rules_for_session() -> Rules:
+    """Explicit recovery choice, inherited by spawned PDF workers."""
+    rules = default_rules()
+    os.environ[_DEFAULT_SESSION_ENV] = "1"
+    active_rules.cache_clear()
+    return rules
+
+
 @cache
 def active_rules() -> Rules:
+    if using_default_rules_session():
+        return default_rules()
     path = application_directory() / "rules.toml"
     return load_rules(path) if path.exists() else default_rules()
 

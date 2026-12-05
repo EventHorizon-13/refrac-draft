@@ -3,20 +3,74 @@ from __future__ import annotations
 import sys
 
 
-def _check_rules(smoke_error: str | None = None) -> None:
+def _check_rules(smoke_error: str | None = None) -> bool:
+    """Resolve bad configuration before any rule-dependent modules are imported."""
     from pathlib import Path
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices
     from PySide6.QtWidgets import QMessageBox
 
-    from refracdraft.rules import RuleConfigError, active_rules
+    from refracdraft.resources import application_directory
+    from refracdraft.rules import (
+        RuleConfigError, active_rules, restore_default_rules,
+        use_default_rules_for_session, using_default_rules_session,
+    )
 
-    try:
-        active_rules()
-    except RuleConfigError as exc:
-        if smoke_error:
-            Path(smoke_error).write_text(str(exc), encoding="utf-8")
-        else:
-            QMessageBox.critical(None, "规则配置有误", str(exc))
-        raise SystemExit(1) from exc
+    path = application_directory() / "rules.toml"
+    while True:
+        try:
+            active_rules()
+            return using_default_rules_session()
+        except RuleConfigError as exc:
+            if smoke_error:
+                Path(smoke_error).write_text(str(exc), encoding="utf-8")
+                raise SystemExit(1) from exc
+
+            dialog = QMessageBox()
+            dialog.setIcon(QMessageBox.Icon.Warning)
+            dialog.setWindowTitle("规则配置有误")
+            dialog.setText("无法加载当前 rules.toml。请选择恢复方式。")
+            dialog.setInformativeText("仅本次使用默认规则会保留原文件；恢复默认规则会先备份。"
+                                      "使用默认规则后请重新核对加工图。")
+            dialog.setDetailedText(str(exc))
+            edit = dialog.addButton("编辑规则", QMessageBox.ButtonRole.ActionRole)
+            retry = dialog.addButton("重新校验", QMessageBox.ButtonRole.ActionRole)
+            restore = dialog.addButton("恢复默认规则", QMessageBox.ButtonRole.DestructiveRole)
+            temporary = dialog.addButton("仅本次使用默认规则", QMessageBox.ButtonRole.AcceptRole)
+            cancel = dialog.addButton(QMessageBox.StandardButton.Cancel)
+            dialog.setDefaultButton(cancel)
+            dialog.setEscapeButton(cancel)
+            dialog.exec()
+            choice = dialog.clickedButton()
+            if choice is edit:
+                if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve()))):
+                    QMessageBox.warning(None, "无法打开规则文件", str(path))
+                else:
+                    QMessageBox.information(None, "编辑规则", "请在文本编辑器中修改并保存规则，然后点击重新校验。")
+            elif choice is retry:
+                pass
+            elif choice is restore:
+                answer = QMessageBox.warning(
+                    None, "恢复默认规则",
+                    "当前规则将备份为 rules.toml.bak，并由内置默认规则替换。是否继续？",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                )
+                if answer == QMessageBox.StandardButton.Yes:
+                    try:
+                        restore_default_rules()
+                    except (OSError, RuleConfigError) as error:
+                        QMessageBox.warning(None, "恢复规则失败", str(error))
+            elif choice is temporary:
+                try:
+                    use_default_rules_for_session()
+                except RuleConfigError as error:
+                    QMessageBox.critical(None, "内置规则有误", str(error))
+                    raise SystemExit(1) from error
+                return True
+            else:
+                raise SystemExit(1) from exc
+            active_rules.cache_clear()
 
 
 def _smoke_test(window) -> None:
@@ -63,10 +117,12 @@ def main() -> None:
     smoke = "--smoke-test" in sys.argv
     app = QApplication([sys.argv[0]] if smoke else sys.argv)
     app.setApplicationName("RefracDraft")
-    _check_rules("RefracDraft-smoke-error.txt" if smoke else None)
+    recovery = _check_rules("RefracDraft-smoke-error.txt" if smoke else None)
     from refracdraft.ui.main_window import MainWindow
 
     window = MainWindow()
+    if recovery:
+        window.setWindowTitle(window.windowTitle() + " · 本次使用默认规则")
     if smoke:
         try:
             _smoke_test(window)
