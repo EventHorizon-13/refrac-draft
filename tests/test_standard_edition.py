@@ -1498,17 +1498,16 @@ def test_preview_pdf_cache_renders_only_changed_pages_when_pagination_matches(mo
     assert [page.scale_denominator for page in initial.pages] == [10, 20]
     cache = PdfPageCache()
     rendered = []
-    dxf_writes = []
     memory_pages = []
     font = tmp_path / "preview-font.otf"
     font.write_bytes(b"first version")
 
     def render(source_dxf, _font, _font_directory, pages, _workers, report, _scratch):
-        if not isinstance(source_dxf, Path):
-            memory_pages.extend(index for index, _scale, _origin in pages)
-            assert len(source_dxf.modelspace().query("DIMENSION")) > 0
         report(0, len(pages))
         for count, (index, _scale, _origin) in enumerate(pages, 1):
+            if callable(source_dxf):
+                memory_pages.append(index)
+                assert len(source_dxf(index).modelspace().query("DIMENSION")) > 0
             rendered.append(index)
             with pymupdf.open() as pdf:
                 pdf.new_page(width=100 + index, height=100)
@@ -1519,19 +1518,17 @@ def test_preview_pdf_cache_renders_only_changed_pages_when_pagination_matches(mo
     monkeypatch.setattr(exporter, "_reference_dxf_path", lambda *_args: None)
     monkeypatch.setattr(exporter, "_add_searchable_text_layer", lambda *_args: None)
     monkeypatch.setattr(exporter, "_render_fallback_pages", render)
-    monkeypatch.setattr(exporter, "export_dxf", lambda *_args, **kwargs: dxf_writes.append(kwargs["page_indices"]))
 
     path = tmp_path / "preview.pdf"
     export_pdf(initial, path, page_cache=cache)
     assert rendered == [0, 1]
-    assert dxf_writes == [None]
 
     rendered.clear()
     changed = first.model_copy(update={"source_note": "新备注"})
     revised = DrawingGenerator().generate(Project(modules=[changed, second]))
     export_pdf(revised, path, page_cache=cache)
     assert rendered == [0]
-    assert memory_pages == [0]
+    assert memory_pages == [0, 1, 0]
     assert cache.reused_page_count == 1
     with pymupdf.open(path) as pdf:
         assert [page.rect.width for page in pdf] == [100, 101]
@@ -1539,7 +1536,6 @@ def test_preview_pdf_cache_renders_only_changed_pages_when_pagination_matches(mo
     rendered.clear()
     export_pdf(revised, path, page_cache=cache)
     assert rendered == []
-    assert dxf_writes == [None]
     assert cache.reused_page_count == 2
     assert cache.finished_pdf is not None
 
@@ -1753,7 +1749,6 @@ def test_generated_shx_builds_only_missing_pages_without_full_dxf_roundtrip(monk
     monkeypatch.setattr(exporter, "_find_pdf_font", lambda *_args: None)
     monkeypatch.setattr(exporter, "_fix_shx_page_scale", lambda *_args: None)
     monkeypatch.setattr(exporter, "build_dxf_document", build)
-    monkeypatch.setattr(exporter, "export_dxf", lambda *_args, **_kwargs: pytest.fail("不应写入完整 DXF"))
     monkeypatch.setattr(exporter, "_dxf_vertical_bounds", lambda *_args: pytest.fail("不应扫描完整 DXF"))
     monkeypatch.setattr(exporter.subprocess, "run", renderer)
     output = tmp_path / "preview.pdf"
@@ -1809,3 +1804,32 @@ def test_default_dimension_style_has_consistent_paper_dimensions():
     assert drawing.dimension_lane_gap_mm == 6.0
     assert drawing.dimension_edge_gap_mm == 2.0
     assert drawing.dimension_text_edge_gap_mm == 5.2
+
+
+def test_generated_fallback_renders_each_page_at_origin(monkeypatch, tmp_path):
+    from refracdraft.exporters import pdf as exporter
+    drawing = DrawingGenerator().generate(Project(modules=[
+        build_standard_module(None, StandardModuleValues(f"P{i}", 4700, 300, 230)) for i in range(3)
+    ]))
+    assert len(drawing.pages) == 3
+    events = []
+
+    def render(doc, index, _font, _folder, scale, origin):
+        assert origin == 0
+        assert scale == drawing.pages[index].scale_denominator
+        labels = {entity.dxf.text for entity in doc.modelspace().query("TEXT")}
+        assert f"P{index}" in labels
+        assert f"第{index + 1}页 共3页" in labels
+        assert not any(f"P{i}" in labels for i in range(3) if i != index)
+        events.append(index)
+        with pymupdf.open() as result:
+            result.new_page(width=100, height=100)
+            return result.tobytes()
+
+    monkeypatch.setattr(exporter, "_resolve_shx_fonts", lambda *_args: (None, None))
+    monkeypatch.setattr(exporter, "_find_pdf_font", lambda *_args: None)
+    monkeypatch.setattr(exporter, "_reference_dxf_path", lambda *_args: None)
+    monkeypatch.setattr(exporter, "_add_searchable_text_layer", lambda *_args: None)
+    monkeypatch.setattr(exporter, "_render_page", render)
+    export_pdf(drawing, tmp_path / "fallback.pdf", workers=1)
+    assert events == [0, 1, 2]

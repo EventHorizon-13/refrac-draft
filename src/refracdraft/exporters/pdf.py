@@ -27,7 +27,7 @@ from refracdraft.drawing.layout import (
     DETAIL_TEXT_SIZE_MM, PAGE_WIDTH_MM, PAGE_HEIGHT_MM, PAGE_STRIDE_MM, detail_lines, page_model_origins,
 )
 from refracdraft.drawing.model import DrawingDocument, SheetPage
-from refracdraft.exporters.dxf import build_dxf_document, export_dxf
+from refracdraft.exporters.dxf import build_dxf_document
 from refracdraft.resources import resource_path
 
 
@@ -722,35 +722,45 @@ def _init_fallback_worker(source_dxf, font_path):
     _FALLBACK_DXF = _load_render_dxf(source_dxf, font_path)
 
 
-def _render_fallback_page(font_path, font_directory, page, scratch):
+def _render_fallback_page(font_path, font_directory, page, scratch, source=None):
     page_index, denominator, page_y = page
+    doc = _FALLBACK_DXF if source is None else _load_render_dxf(source, font_path)
     destination = scratch / f"fallback-page-{page_index + 1}.pdf"
-    destination.write_bytes(
-        _render_page(_FALLBACK_DXF, page_index, font_path, font_directory, denominator, page_y)
-    )
+    destination.write_bytes(_render_page(doc, page_index, font_path, font_directory, denominator, page_y))
     return destination
 
 
 def _render_fallback_pages(source_dxf, font_path, font_directory, pages, workers, page_progress, scratch):
+    """Generated pages are isolated; arbitrary external DXFs retain their original plot path."""
     page_progress(0, len(pages))
+    isolated = callable(source_dxf)
     if workers < 2 or len(pages) < 2:
-        dxf = _load_render_dxf(source_dxf, font_path)
+        shared = None if isolated else _load_render_dxf(source_dxf, font_path)
         for completed, (page_index, denominator, page_y) in enumerate(pages, 1):
-            page_bytes = _render_page(dxf, page_index, font_path, font_directory, denominator, page_y)
+            doc = _load_render_dxf(source_dxf(page_index), font_path) if isolated else shared
+            page_bytes = _render_page(doc, page_index, font_path, font_directory, denominator,
+                                      0.0 if isolated else page_y)
             page_progress(completed, len(pages))
             yield page_bytes
         return
     workers = min(workers, len(pages))
-    with ProcessPoolExecutor(
-        max_workers=workers, mp_context=get_context("spawn"),
-        initializer=_init_fallback_worker, initargs=(source_dxf, font_path),
-    ) as pool:
-        futures = [pool.submit(_render_fallback_page, font_path, font_directory, page, scratch) for page in pages]
+    options = {} if isolated else dict(initializer=_init_fallback_worker, initargs=(source_dxf, font_path))
+    with ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn"), **options) as pool:
+        futures = []
+        for page in pages:
+            source = None
+            if isolated:
+                index, denominator, _ = page
+                source = scratch / f"fallback-source-{index + 1}.dxf"
+                source_dxf(index).saveas(source)
+                page = (index, denominator, 0.0)
+            futures.append(pool.submit(_render_fallback_page, font_path, font_directory, page, scratch, source))
         for completed, future in enumerate(as_completed(futures), 1):
             future.result()
             page_progress(completed, len(pages))
         for future in futures:
             yield future.result().read_bytes()
+
 
 
 def export_pdf(
@@ -839,7 +849,10 @@ def export_pdf(
 
     # An unchanged internally generated drawing needs neither CAD preparation nor
     # renderer startup, PDF normalization, merging or font embedding a second time.
-    if page_cache is not None and not missing_pages and page_cache.finished_pdf is not None:
+    if source_dxf is not None and not source_dxf.is_file():
+        raise FileNotFoundError(f"DXF 文件不存在: {source_dxf}")
+    if (page_cache is not None and context == page_cache.context
+            and not missing_pages and page_cache.finished_pdf is not None):
         with TemporaryDirectory(prefix="refracdraft-pdf-", dir=output_path.parent) as directory:
             temporary = Path(directory) / "cached.pdf"
             temporary.write_bytes(page_cache.finished_pdf)
@@ -849,11 +862,11 @@ def export_pdf(
         page_cache.reused_page_indices = tuple(reused)
         return output_path
 
-    # Internally generated SHX pages can be built at the origin directly.
+    # Internally generated pages can be built at the origin directly.
     # Only arbitrary caller-supplied DXFs require full-document spatial splitting.
-    direct_shx = main_shx is not None and (source_dxf is None or generated_dxf)
+    direct_pages = source_dxf is None or generated_dxf
     page_builder = None
-    if direct_shx and missing_pages:
+    if direct_pages and missing_pages:
         shared_reference = reference_document
         if shared_reference is None and reference is not None and reference.is_file():
             shared_reference = ezdxf.readfile(reference)
@@ -865,28 +878,6 @@ def export_pdf(
             )
 
     with TemporaryDirectory(prefix="refracdraft-pdf-", dir=output_path.parent) as temp_dir:
-        if direct_shx:
-            if source_dxf is not None and not source_dxf.is_file():
-                raise FileNotFoundError(f"DXF 文件不存在: {source_dxf}")
-        elif source_dxf is None and len(missing_pages) == 1:
-            report(f"正在生成第 {missing_pages[0] + 1}/{page_count} 页图元…")
-            source_dxf = build_dxf_document(
-                document, reference, page_indices=missing_pages, reference_document=reference_document,
-                page_at_origin=main_shx is not None,
-            )
-        elif source_dxf is None and (not reused or missing_pages):
-            if reused:
-                report(f"正在准备改动页的 DXF（{len(missing_pages)}/{page_count} 页）…")
-            else:
-                report("正在生成与 PDF 同源的 DXF…")
-            source_dxf = Path(temp_dir) / "drawing.dxf"
-            export_dxf(
-                document, source_dxf, reference,
-                page_indices=missing_pages if reused else None, reference_document=reference_document,
-            )
-        elif source_dxf is not None and not source_dxf.is_file():
-            raise FileNotFoundError(f"DXF 文件不存在: {source_dxf}")
-
         if main_shx is not None and exporter is not None:
             _export_pdf_with_shx(
                 document,
@@ -908,9 +899,10 @@ def export_pdf(
             pages = [(index, document.pages[index].scale_denominator, page_y)
                      for index, page_y in enumerate(page_model_origins(document)) if index not in reused]
             if pages:
-                assert source_dxf is not None
+                render_source = page_builder if page_builder is not None else source_dxf
+                assert render_source is not None
                 render_context = closing(_render_fallback_pages(
-                    source_dxf, selected_font_path, external_font_directory, pages, workers,
+                    render_source, selected_font_path, external_font_directory, pages, workers,
                     lambda done, _total: report_page(done + len(reused), page_count), Path(temp_dir),
                 ))
             else:
