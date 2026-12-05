@@ -302,16 +302,18 @@ def _full_window_icon(button: QPushButton, active: bool) -> QIcon:
 
 
 class ErrorLogHighlighter(QSyntaxHighlighter):
-    """Color error records only; existing entries adapt when appearance changes."""
+    """Color warning and error records; entries adapt when appearance changes."""
 
     def __init__(self, document):
         super().__init__(document)
         self.error_color = QColor("#9E2D21")
+        self.warning_color = QColor("#8A5A00")
 
     def highlightBlock(self, text: str) -> None:
-        if re.match(r"^\[\d{2}:\d{2}:\d{2}\] \[错误\] ", text):
+        match = re.match(r"^\[\d{2}:\d{2}:\d{2}\] \[(错误|警告)\] ", text)
+        if match:
             fmt = QTextCharFormat()
-            fmt.setForeground(self.error_color)
+            fmt.setForeground(self.error_color if match.group(1) == "错误" else self.warning_color)
             self.setFormat(0, len(text), fmt)
 
 
@@ -1444,6 +1446,9 @@ class StandardWindow(MainWindow):
         self._log_highlighter.error_color = palette.text().color() if contrast else QColor(
             "#F17661" if palette.window().color().lightness() < 128 else "#9E2D21"
         )
+        self._log_highlighter.warning_color = palette.text().color() if contrast else QColor(
+            "#F4C76A" if palette.window().color().lightness() < 128 else "#8A5A00"
+        )
         self._log_highlighter.rehighlight()
         self._native_title_bars.refresh(palette, contrast=contrast)
         self.preview.setBackgroundBrush(palette.brush(
@@ -1456,7 +1461,7 @@ class StandardWindow(MainWindow):
     def _add_empty_rows(self) -> None:
         self._add_module()
 
-    def _append_log(self, message: str, *, error: bool = False) -> None:
+    def _append_log(self, message: str, *, error: bool = False, warning: bool = False) -> None:
         if not hasattr(self, "task_log"):
             return
         log = self.task_log
@@ -1467,7 +1472,8 @@ class StandardWindow(MainWindow):
         cursor.movePosition(QTextCursor.MoveOperation.End)
         if not log.document().isEmpty():
             cursor.insertBlock()
-        cursor.insertText(f"[{datetime.now():%H:%M:%S}] " + ("[错误] " if error else "") + str(message).strip())
+        prefix = "[错误] " if error else "[警告] " if warning else ""
+        cursor.insertText(f"[{datetime.now():%H:%M:%S}] " + prefix + str(message).strip())
         if following:
             bar.setValue(bar.maximum())
         else:
@@ -2903,7 +2909,7 @@ class StandardWindow(MainWindow):
                 summary += f" · 复用 {reused_pages}/{len(self.drawing_document.pages)} 页 PDF"
             self.statusBar().showMessage(summary + ("；" + "；".join(warnings) if warnings else ""))
             if warnings:
-                self._append_log("；".join(warnings), error=True)
+                self._append_log("；".join(warnings), warning=True)
             self._append_log(summary)
         except Exception as exc:
             progress.hide()
@@ -2962,7 +2968,7 @@ class StandardWindow(MainWindow):
         super()._show_selected_page(self.page_spin.value())
         self._set_preview_panels(self.page_spin.value())
         self.statusBar().showMessage(f"暂用绘图预览：{error}")
-        self._append_log(f"暂用绘图预览：{error}", error=True)
+        self._append_log(f"暂用绘图预览：{error}", warning=True)
 
     def _collect_preview_pages(self) -> None:
         current = self.page_spin.value()

@@ -640,6 +640,9 @@ def main() -> None:
                     raise ValueError("标题栏还原失败")
             if not window.task_log.isReadOnly() or "图纸已生成" not in window.task_log.toPlainText():
                 raise ValueError("运行日志未记录预览生成结果")
+            window._append_log("测试警告", warning=True)
+            if "[警告] 测试警告" not in window.task_log.toPlainText():
+                raise ValueError("运行日志未正确记录警告")
             window._append_log("测试错误", error=True)
             if "[错误] 测试错误" not in window.task_log.toPlainText():
                 raise ValueError("运行日志未记录错误")

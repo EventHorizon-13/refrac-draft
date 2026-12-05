@@ -1840,3 +1840,23 @@ def test_unmeasured_detail_width_respects_gb_bigfont_cells_and_fallback_glyphs()
     assert _detail_row_width("模块加工图") == pytest.approx(5 * DETAIL_TEXT_SIZE_MM * 1.08)
     assert _detail_row_width("ABC") == pytest.approx(3 * DETAIL_TEXT_SIZE_MM * 0.87)
     assert _detail_row_width("𠮷") > _detail_row_width("模")
+
+
+def test_manufacturing_notes_are_not_warnings_and_real_diagnostics_survive():
+    note = "木板开口60*110 插针隔1层毯子插"
+    mod, board, anchor = build_standard_row(dict(
+        DEFAULT_ROW, module_id="M1", source_note=note,
+    ))
+    board = board.model_copy(update={"source_note": "夹板工艺备注"})
+    anchor = anchor.model_copy(update={"source_note": "锚固件工艺备注"})
+    # Force a real missing-reference warning independently of manufacturing notes.
+    mod = mod.model_copy(update={"board_face_template_id": "missing-reference-test",
+                                 "board_face_outline": None})
+    project = Project(modules=[mod], boards=[board], anchors=[anchor])
+    document = DrawingGenerator().generate(project)
+    drawing = document.pages[0].modules[0].drawing
+    assert any(note in detail for detail in drawing.details)
+    assert any("未加载参考 DXF" in warning for warning in document.warnings)
+    assert not any(remark in warning for warning in document.warnings
+                   for remark in (note, board.source_note, anchor.source_note))
+    assert drawing.warnings == document.warnings

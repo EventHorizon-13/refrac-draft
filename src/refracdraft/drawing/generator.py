@@ -486,9 +486,7 @@ class DrawingGenerator:
         custom_profiles = self._custom_anchor_profiles(custom, module.module_id) if custom else {}
         pin_length = anchor.length_mm if anchor.anchor_type in (AnchorType.M_SHAPE, AnchorType.DIAMOND) else None
         warnings: list[str] = []
-        for note in (module.source_note, board.source_note, anchor.source_note):
-            if note:
-                warnings.append(note)
+        # Manufacturing notes are drawing content, not validation diagnostics.
         profile = module.board_face_outline
         faces = profiles_by_face(profile) if isinstance(profile, BoardFaceProfile) else {}
         solid = None
