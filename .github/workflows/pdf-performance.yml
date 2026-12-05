@@ -1,0 +1,60 @@
+name: PDF performance comparison
+on:
+  push:
+    branches:
+      - build/standard-v*
+    paths:
+      - scripts/benchmark_pdf.py
+      - .github/workflows/pdf-performance.yml
+      - src/**
+      - pyproject.toml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 75d01827d1a0d98beaebd0adff2329e3580bbc8b
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -e ".[dev]"
+      - name: Prepare common font and rules
+        run: |
+          mkdir -p benchmark-input results
+          cp src/refracdraft/default_rules.toml benchmark-input/rules.toml
+          curl -L --fail --retry 3 https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/SimplifiedChinese/SourceHanSansSC-Regular.otf -o benchmark-input/SourceHanSansSC-Regular.otf
+      - name: Benchmark v0.8.13
+        run: |
+          PYTHONPATH="$PWD/baseline/src" python scripts/benchmark_pdf.py --rules-directory "$PWD/benchmark-input" --font "$PWD/benchmark-input/SourceHanSansSC-Regular.otf" --reference "$PWD/references/示例.dxf" --pages 12 --output results/baseline.json
+      - name: Benchmark development build
+        run: |
+          PYTHONPATH="$PWD/src" python scripts/benchmark_pdf.py --rules-directory "$PWD/benchmark-input" --font "$PWD/benchmark-input/SourceHanSansSC-Regular.otf" --reference "$PWD/references/示例.dxf" --pages 12 --output results/current.json
+      - name: Report comparison
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          a = json.loads(Path("results/baseline.json").read_text())
+          b = json.loads(Path("results/current.json").read_text())
+          rows = ["| Scenario (12 pages, 1 worker) | v0.8.13 (s) | Development (s) | Speedup |", "|---|---:|---:|---:|"]
+          for key in ("full_dxf_export", "cold_pdf", "single_page_change", "unchanged_pdf"):
+              x, y = a[key]["seconds"], b[key]["seconds"]
+              rows.append(f"| {key} | {x:.4f} | {y:.4f} | {x / y:.2f}x |")
+          report = "\n".join(rows) + "\n"
+          Path("results/summary.md").write_text(report, encoding="utf-8")
+          print(report)
+          import os
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(report)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-performance-comparison
+          path: results/

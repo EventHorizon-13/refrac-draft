@@ -344,6 +344,38 @@ def main() -> None:
             # Exercise the export success dialog without launching a desktop app.
             from unittest.mock import patch
             from PySide6.QtWidgets import QMessageBox
+            # Exercise advanced settings controls and cancellation in the actual frozen UI.
+            captured = {}
+
+            def inspect_advanced_settings():
+                dialog = app.activeModalWidget()
+                if isinstance(dialog, QDialog):
+                    warning = dialog.findChild(QLabel, "advancedRulesWarning")
+                    edit = dialog.findChild(QPushButton, "editRulesButton")
+                    restore = dialog.findChild(QPushButton, "restoreRulesButton")
+                    captured["controls"] = bool(warning and edit and restore)
+                    if warning is not None:
+                        captured["warning"] = warning.text()
+                        captured["style"] = warning.styleSheet()
+                    if edit is not None and restore is not None:
+                        captured["buttons"] = (edit.text(), restore.text())
+                    dialog.reject()
+
+            QTimer.singleShot(0, inspect_advanced_settings)
+            window._edit_appearance()
+            if not captured.get("controls") or "警告" not in captured.get("warning", ""):
+                raise ValueError("高级设置缺少规则操作或常驻风险警告")
+            if "color:" not in captured.get("style", "") or captured.get("buttons") != ("编辑 rules.toml…", "恢复默认规则"):
+                raise ValueError("高级设置警告颜色或操作文字异常")
+            with patch("refracdraft.ui.standard_window.QMessageBox.warning", return_value=QMessageBox.StandardButton.Cancel):
+                with patch("refracdraft.ui.standard_window.prepare_editable_rules") as edit:
+                    window._edit_rules_file()
+                    if edit.called:
+                        raise ValueError("取消编辑规则后仍操作文件")
+                with patch("refracdraft.ui.standard_window.restore_default_rules") as restore:
+                    window._restore_rules_file()
+                    if restore.called:
+                        raise ValueError("取消恢复规则后仍操作文件")
             with TemporaryDirectory(prefix="refracdraft-export-prompt-") as prompt_dir:
                 target_dir = Path(prompt_dir)
                 targets = [(target_dir / "test.dxf", False),
