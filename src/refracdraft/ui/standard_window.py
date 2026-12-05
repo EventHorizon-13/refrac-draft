@@ -732,6 +732,8 @@ class ParameterTable(QTableWidget):
             painter.end()
 
     def mousePressEvent(self, event) -> None:
+        # Remember the open cell before hiding the menu: clicking it again toggles it closed.
+        open_cell = self.currentIndex() if self._preset_list.isVisible() else None
         self._preset_list.hide()
         if event.button() == Qt.MouseButton.LeftButton:
             position = event.position().toPoint()
@@ -760,7 +762,7 @@ class ParameterTable(QTableWidget):
                     return
         super().mousePressEvent(event)
         if event.button() == Qt.MouseButton.LeftButton and event.modifiers() == Qt.KeyboardModifier.NoModifier:
-            if target.isValid() and target == self.currentIndex():
+            if target.isValid() and target == self.currentIndex() and target != open_cell:
                 self._show_cell_menu(target.row(), target.column())
 
     def mouseDoubleClickEvent(self, event) -> None:

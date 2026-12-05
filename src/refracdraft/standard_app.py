@@ -1312,6 +1312,33 @@ def main() -> None:
                     f"table_focus={table.hasFocus()}, active_window={window.isActiveWindow()}"
                 )
             presets = table._preset_list
+            original_value = table.currentItem().text()
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+            if presets.isVisible() or table.currentIndex() != table.model().index(row, structure):
+                raise ValueError("再次单击当前预设单元格未收起下拉菜单")
+            if table.currentItem().text() != original_value:
+                raise ValueError("收起下拉菜单时意外修改了单元格")
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+            if not presets.isVisible():
+                raise ValueError("收起后再次单击未重新展开下拉菜单")
+            material = COLUMN_INDEX["material"]
+            table.scrollToItem(table.item(row, material))
+            app.processEvents()
+            material_center = table.visualRect(table.model().index(row, material)).center()
+            # Click the next cell rather than an item in the overlaid list.
+            if presets.geometry().contains(material_center):
+                presets.hide()
+                table._show_cell_menu(row, structure)
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=material_center)
+            if table.currentColumn() != material or not presets.isVisible():
+                raise ValueError("切换至另一预设单元格未展开其菜单")
+            table.setCurrentCell(row, structure)
+            table.scrollToItem(table.item(row, structure))
+            app.processEvents()
+            center = table.visualRect(table.currentIndex()).center()
+            QTest.mouseClick(table.viewport(), Qt.MouseButton.LeftButton, pos=center)
+            if not presets.isVisible():
+                raise ValueError("返回原预设单元格无法展开菜单")
             underlay = QWidget(table.viewport())
             underlay.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
             underlay.setGeometry(presets.geometry())
