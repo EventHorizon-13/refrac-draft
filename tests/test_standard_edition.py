@@ -1541,6 +1541,7 @@ def test_preview_pdf_cache_renders_only_changed_pages_when_pagination_matches(mo
     assert rendered == []
     assert dxf_writes == [None]
     assert cache.reused_page_count == 2
+    assert cache.finished_pdf is not None
 
     font.write_bytes(b"changed")
     export_pdf(revised, path, page_cache=cache)
@@ -1709,3 +1710,65 @@ def test_title_block_plot_materializes_editable_attributes_only_in_plot_copy(tmp
         text = next(e for e in plot_doc.modelspace().query("TEXT") if e.dxf.text == value)
         assert text.dxf.insert.isclose(attribute.dxf.insert)
         assert text.dxf.height == pytest.approx(attribute.dxf.height)
+
+
+def test_generated_shx_builds_only_missing_pages_without_full_dxf_roundtrip(monkeypatch, tmp_path):
+    from refracdraft.exporters import pdf as exporter
+
+    parts = [build_standard_module(None, StandardModuleValues(f"P{i}", 4700, 300, 230))
+             for i in range(3)]
+    drawing = DrawingGenerator().generate(Project(modules=parts))
+    assert len(drawing.pages) == 3
+    font = tmp_path / "sample.shx"
+    font.write_bytes(b"test")
+    main = ShxFontInfo(font.name, font, False)
+    cache = PdfPageCache()
+    built = []
+    rendered = []
+    original = exporter.build_dxf_document
+
+    def build(*args, **kwargs):
+        assert kwargs["page_at_origin"]
+        indices = kwargs["page_indices"]
+        assert len(indices) == 1
+        built.append(indices[0])
+        return original(*args, **kwargs)
+
+    def renderer(command, **kwargs):
+        manifest = json.loads(Path(command[-1]).read_text(encoding="utf-8"))
+        page = int(Path(manifest["output"]).stem.removeprefix("page-"))
+        rendered.append(page)
+        plot = ezdxf.readfile(manifest["inputs"][0])
+        labels = {text.dxf.text for text in plot.modelspace().query("TEXT")}
+        assert f"第{page}页 共3页" in labels
+        assert f"P{page - 1}" in labels
+        with pymupdf.open() as result:
+            result.new_page(width=100 + page, height=100)
+            result.save(manifest["output"])
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(exporter, "_resolve_shx_fonts", lambda *_args: (main, None))
+    monkeypatch.setattr(exporter, "_pdf_exporter_paths", lambda: (font, font, tmp_path))
+    monkeypatch.setattr(exporter, "_reference_dxf_path", lambda *_args: None)
+    monkeypatch.setattr(exporter, "_find_pdf_font", lambda *_args: None)
+    monkeypatch.setattr(exporter, "_fix_shx_page_scale", lambda *_args: None)
+    monkeypatch.setattr(exporter, "build_dxf_document", build)
+    monkeypatch.setattr(exporter, "export_dxf", lambda *_args, **_kwargs: pytest.fail("不应写入完整 DXF"))
+    monkeypatch.setattr(exporter, "_dxf_vertical_bounds", lambda *_args: pytest.fail("不应扫描完整 DXF"))
+    monkeypatch.setattr(exporter.subprocess, "run", renderer)
+    output = tmp_path / "preview.pdf"
+    export_pdf(drawing, output, page_cache=cache, workers=2)
+    assert built == [0, 1, 2]
+    assert sorted(rendered) == [1, 2, 3]
+    initial_bytes = output.read_bytes()
+    built.clear()
+    rendered.clear()
+    export_pdf(drawing, output, page_cache=cache)
+    assert built == rendered == []
+    assert output.read_bytes() == initial_bytes
+    changed = parts[1].model_copy(update={"source_note": "修改中间页"})
+    revised = DrawingGenerator().generate(Project(modules=[parts[0], changed, parts[2]]))
+    export_pdf(revised, output, page_cache=cache)
+    assert built == [1]
+    assert rendered == [2]
+    assert cache.reused_page_indices == (0, 2)

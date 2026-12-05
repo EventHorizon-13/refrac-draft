@@ -77,7 +77,7 @@ class AboutDialog(QDialog):
         header.addLayout(title_box, 1)
         layout.addLayout(header)
 
-        description = QLabel("基于 Python 的开源参数化陶瓷纤维模块加工图生成器，\n采用 MIT 许可证发布。")
+        description = QLabel("基于 Python 的参数化陶瓷纤维模块加工图生成器，采用 MIT 许可证发布。")
         description.setObjectName("aboutDescription")
         description.setWordWrap(True)
         description.setProperty("role", "secondary")

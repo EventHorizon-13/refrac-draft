@@ -391,10 +391,8 @@ def main() -> None:
             if "https://github.com/EventHorizon-13" not in about.contributor_link.text():
                 raise ValueError("关于窗口缺少主要贡献者个人主页链接")
             description = about.findChild(QLabel, "aboutDescription")
-            if description is None or description.text().splitlines() != [
-                "基于 Python 的开源参数化陶瓷纤维模块加工图生成器，", "采用 MIT 许可证发布。"
-            ]:
-                raise ValueError("关于窗口简介未按完整句子分行")
+            if description is None or description.text() != "基于 Python 的参数化陶瓷纤维模块加工图生成器，采用 MIT 许可证发布。":
+                raise ValueError("关于窗口简介仍含强制换行或旧文字")
             if title_label.font().weight() != QFont.Weight.DemiBold:
                 raise ValueError("关于窗口标题字重异常")
             if len(about.info_separators) != 2 or not about.info_panel.isAncestorOf(about.components):

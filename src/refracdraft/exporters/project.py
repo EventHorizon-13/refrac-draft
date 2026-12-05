@@ -95,7 +95,8 @@ def export_complete_project(
         export_dxf(drawing, files["dxf"], reference_dxf, reference_document=reference_document)
         export_pdf(drawing, files["pdf"], dxf_path=files["dxf"], reference_dxf=reference_dxf,
                    font_directory=font_directory, progress=progress, workers=pdf_workers,
-                   page_progress=pdf_page_progress, page_cache=pdf_page_cache, generated_dxf=True)
+                   page_progress=pdf_page_progress, page_cache=pdf_page_cache, generated_dxf=True,
+                   reference_document=reference_document)
         progress("正在保存四个项目文件…")
         backup_dir = stage / "previous"
         backup_dir.mkdir()

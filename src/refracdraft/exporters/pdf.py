@@ -222,6 +222,7 @@ class PdfPageCache:
         self.context: tuple | None = None
         self.pages: dict[int, tuple[tuple, bytes]] = {}
         self.reused_page_indices: tuple[int, ...] = ()
+        self.finished_pdf: bytes | None = None
 
     @property
     def reused_page_count(self) -> int:
@@ -479,6 +480,8 @@ def _export_pdf_with_shx(
     page_progress: Callable[[int, int], None],
     cached_pages: dict[int, bytes] | None = None,
     keep_page: Callable[[int, bytes], None] | None = None,
+    *,
+    page_builder: Callable[[int], ezdxf.document.Drawing] | None = None,
 ) -> Path:
     node, script, exporter_dir = exporter
     reused = cached_pages or {}
@@ -489,23 +492,28 @@ def _export_pdf_with_shx(
     def prepare_pages():
         if not missing:
             return
-        assert source_dxf is not None
         staged_fonts = temp_dir / "fonts"
         staged_fonts.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(main_font.path, staged_fonts / "gbenor.shx")
         if bigfont is not None:
             shutil.copyfile(bigfont.path, staged_fonts / "gbcbig.shx")
-        if isinstance(source_dxf, Path):
-            progress("正在分析 DXF 图元范围…")
-            page_doc = ezdxf.readfile(source_dxf)
-            bounds = _dxf_vertical_bounds(page_doc)
-        else:
-            page_doc = source_dxf
-            bounds = None
+        bounds = None
+        if page_builder is None:
+            assert source_dxf is not None
+            if isinstance(source_dxf, Path):
+                progress("正在分析 DXF 图元范围…")
+                page_doc = ezdxf.readfile(source_dxf)
+                bounds = _dxf_vertical_bounds(page_doc)
+            else:
+                if len(missing) != 1:
+                    raise ValueError("内存 DXF 必须对应单个待渲染页")
+                page_doc = source_dxf
         for offset, index in enumerate(missing):
             number = index + 1
             progress(f"正在准备第 {number} 页 DXF（待渲染页 {offset + 1}/{len(missing)}）…")
-            if offset:
+            if page_builder is not None:
+                page_doc = page_builder(index)
+            elif offset:
                 page_doc = ezdxf.readfile(source_dxf)
             denominator = document.pages[index].scale_denominator
             page_dxf = _write_shx_page_dxf(
@@ -829,8 +837,38 @@ def export_pdf(
     if page_cache is not None:
         report(f"复用 {len(reused)} 页 PDF，待渲染 {page_count - len(reused)} 页…")
 
+    # An unchanged internally generated drawing needs neither CAD preparation nor
+    # renderer startup, PDF normalization, merging or font embedding a second time.
+    if page_cache is not None and not missing_pages and page_cache.finished_pdf is not None:
+        with TemporaryDirectory(prefix="refracdraft-pdf-", dir=output_path.parent) as directory:
+            temporary = Path(directory) / "cached.pdf"
+            temporary.write_bytes(page_cache.finished_pdf)
+            temporary.replace(output_path)
+        report_page(page_count, page_count)
+        page_cache.pages = saved
+        page_cache.reused_page_indices = tuple(reused)
+        return output_path
+
+    # Internally generated SHX pages can be built at the origin directly.
+    # Only arbitrary caller-supplied DXFs require full-document spatial splitting.
+    direct_shx = main_shx is not None and (source_dxf is None or generated_dxf)
+    page_builder = None
+    if direct_shx and missing_pages:
+        shared_reference = reference_document
+        if shared_reference is None and reference is not None and reference.is_file():
+            shared_reference = ezdxf.readfile(reference)
+
+        def page_builder(index):
+            return build_dxf_document(
+                document, reference, page_indices=(index,), page_at_origin=True,
+                reference_document=shared_reference,
+            )
+
     with TemporaryDirectory(prefix="refracdraft-pdf-", dir=output_path.parent) as temp_dir:
-        if source_dxf is None and len(missing_pages) == 1:
+        if direct_shx:
+            if source_dxf is not None and not source_dxf.is_file():
+                raise FileNotFoundError(f"DXF 文件不存在: {source_dxf}")
+        elif source_dxf is None and len(missing_pages) == 1:
             report(f"正在生成第 {missing_pages[0] + 1}/{page_count} 页图元…")
             source_dxf = build_dxf_document(
                 document, reference, page_indices=missing_pages, reference_document=reference_document,
@@ -864,6 +902,7 @@ def export_pdf(
                 report_page,
                 reused,
                 retain if page_cache is not None else None,
+                page_builder=page_builder,
             )
         else:
             pages = [(index, document.pages[index].scale_denominator, page_y)
@@ -903,4 +942,7 @@ def export_pdf(
         page_cache.context = context
         page_cache.pages = saved
         page_cache.reused_page_indices = tuple(reused)
+        page_cache.finished_pdf = (output_path.read_bytes()
+                                   if len(saved) == page_count and saved_bytes + output_path.stat().st_size <= page_cache.byte_limit
+                                   else None)
     return output_path
