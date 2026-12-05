@@ -1785,3 +1785,27 @@ def test_editable_rules_creates_default_and_backs_up_existing_file(tmp_path):
     assert prepare_editable_rules(tmp_path) == path
     assert path.read_bytes() == original
     assert path.with_suffix(".toml.bak").read_bytes() == original
+
+
+def test_restore_default_rules_keeps_pre_reset_file(tmp_path):
+    from refracdraft.rules import default_rules, load_rules, restore_default_rules
+    path = tmp_path / "rules.toml"
+    custom = b"[drawing]\ndimension_text_mm = 8.0\n"
+    path.write_bytes(custom)
+    assert restore_default_rules(tmp_path) == path
+    assert path.with_suffix(".toml.bak").read_bytes() == custom
+    assert load_rules(path) == default_rules()
+    assert not list(tmp_path.glob(".rules-*"))
+
+
+def test_default_dimension_style_has_consistent_paper_dimensions():
+    from refracdraft.rules import default_rules
+    drawing = default_rules().drawing
+    assert drawing.dimension_text_mm == 3.5
+    assert drawing.dimension_arrow_mm == 1.5
+    assert drawing.dimension_text_gap_mm == 0.8
+    assert drawing.dimension_extension_offset_mm == 1.0
+    assert drawing.dimension_extension_overshoot_mm == 1.0
+    assert drawing.dimension_lane_gap_mm == 6.0
+    assert drawing.dimension_edge_gap_mm == 2.0
+    assert drawing.dimension_text_edge_gap_mm == 5.2

@@ -52,7 +52,7 @@ DETAIL_LINE_HEIGHT_MM = DETAIL_TEXT_SIZE_MM * (5 / 3) * DETAIL_LINE_SPACING
 DETAIL_TITLE_CLEARANCE_MM = _DRAWING.detail_title_gap_mm
 DETAIL_VIEW_CLEARANCE_MM = _DRAWING.detail_view_gap_mm
 DETAIL_WIDTH_CLEARANCE_MM = _DRAWING.detail_width_clearance_mm
-ANNOTATION_CLEARANCE_MM = DIMENSION_TEXT_SIZE_MM + 1.6
+ANNOTATION_CLEARANCE_MM = DIMENSION_TEXT_SIZE_MM + _DRAWING.dimension_text_gap_mm + 1.0
 DIMENSION_LANE_GAP_MM = _DRAWING.dimension_lane_gap_mm
 DIMENSION_EDGE_GAP_MM = _DRAWING.dimension_edge_gap_mm
 DIMENSION_TEXT_EDGE_GAP_MM = _DRAWING.dimension_text_edge_gap_mm
@@ -278,13 +278,13 @@ def _dimension_plot_lines(dim: Dimension, denominator: int):
     for point in (dim.start, dim.end):
         datum = point[cross] / denominator
         direction = 1 if lane >= datum else -1
-        start = lane - direction * dim.short_witness_mm if dim.short_witness_mm else datum + direction * 0.8
-        end = lane + direction * 0.8
+        start = lane - direction * dim.short_witness_mm if dim.short_witness_mm else datum + direction * _DRAWING.dimension_extension_offset_mm
+        end = lane + direction * _DRAWING.dimension_extension_overshoot_mm
         yield axis, point[axis] / denominator, min(start, end), max(start, end)
 
 
 def _dimension_label_span(low: float, high: float, label: str, scale: float) -> tuple[float, float]:
-    pad = max(1.6, len(label) + 0.25) * scale
+    pad = max(1.6, (len(label) + 0.25) * DIMENSION_TEXT_SIZE_MM / 3.2) * scale
     center = (low + high) / 2
     return center - pad, center + pad
 

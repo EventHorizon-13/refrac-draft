@@ -107,14 +107,14 @@ weld_leader_offset_mm = [1.5, 3]  # 焊接引线文字相对起点的纸面 X、
 
 [drawing]
 # 本组长度均为纸面 mm，只有 centered_module_max_length_mm 为模块实际长度。
-dimension_text_mm = 3.2  # 尺寸标注字高
-dimension_arrow_mm = 1.3  # 尺寸箭头大小
-dimension_text_gap_mm = 0.6  # 尺寸文字到尺寸线的间隔
-dimension_extension_offset_mm = 0.9  # 尺寸界线从实体边缘开始前留出的距离
-dimension_extension_overshoot_mm = 0.8  # 尺寸界线伸出尺寸线的距离
-dimension_lane_gap_mm = 5.4  # 同一侧多道尺寸之间的最小道距
-dimension_edge_gap_mm = 1.6  # 尺寸标注排布时与轮廓边缘的间隔
-dimension_text_edge_gap_mm = 4.6  # 尺寸文字排布时需保留的轮廓间隔
+dimension_text_mm = 3.5  # 尺寸标注字高
+dimension_arrow_mm = 1.5  # 尺寸箭头大小
+dimension_text_gap_mm = 0.8  # 尺寸文字到尺寸线的间隔
+dimension_extension_offset_mm = 1  # 尺寸界线从实体边缘开始前留出的距离
+dimension_extension_overshoot_mm = 1  # 尺寸界线伸出尺寸线的距离
+dimension_lane_gap_mm = 6  # 同一侧多道尺寸之间的最小道距
+dimension_edge_gap_mm = 2  # 尺寸标注排布时与轮廓边缘的间隔
+dimension_text_edge_gap_mm = 5.2  # 尺寸文字排布时需保留的轮廓间隔
 detail_text_mm = 4.5  # 加工明细字高
 detail_line_spacing = 0.76  # 明细行距系数，取值 0.25 至 4
 detail_title_gap_mm = 4  # 明细与底部预留区域的间隔

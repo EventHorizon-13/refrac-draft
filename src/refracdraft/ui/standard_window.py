@@ -99,7 +99,7 @@ from refracdraft.exporters.pdf_preview import render_pdf_preview
 from refracdraft.exporters.project import export_complete_project, project_output_paths
 from refracdraft.release import app_version
 from refracdraft.resources import application_directory
-from refracdraft.rules import prepare_editable_rules
+from refracdraft.rules import prepare_editable_rules, restore_default_rules
 from refracdraft.reference.library import ReferenceLibrary
 from refracdraft.standard import ensure_standard_project
 from refracdraft.standard_sheet import (
@@ -114,6 +114,7 @@ from refracdraft.importers.excel import import_project_xlsx
 from refracdraft.ui.board_face_dialog import BoardFaceDialog
 from refracdraft.ui.fluent import (
     APPEARANCE_MODES, THEME_NAMES, command_icon, editor_theme, windows_contrast_enabled,
+    readable_color, semantic_color,
 )
 from refracdraft.ui.main_window import DrawingPreview, MainWindow, PageSpinBox
 from refracdraft.ui.win_appearance import NativeTitleBarSync
@@ -1719,16 +1720,34 @@ class StandardWindow(MainWindow):
         advanced_hint.setWordWrap(True)
         advanced_hint.setProperty("role", "secondary")
         layout.addWidget(advanced_hint)
+        warning = QLabel("警告：错误的规则可能导致软件无法启动、自动选长或加工图错误。请谨慎修改，并在重启后复核图纸。")
+        warning.setObjectName("advancedRulesWarning")
+        warning.setWordWrap(True)
+        layout.addWidget(warning)
+        advanced_actions = QHBoxLayout()
         edit_rules = QPushButton("编辑 rules.toml…")
         edit_rules.setObjectName("editRulesButton")
         edit_rules.clicked.connect(lambda _checked=False: self._edit_rules_file(dialog))
-        layout.addWidget(edit_rules)
+        advanced_actions.addWidget(edit_rules)
+        restore_rules = QPushButton("恢复默认规则")
+        restore_rules.setObjectName("restoreRulesButton")
+        restore_rules.clicked.connect(lambda _checked=False: self._restore_rules_file(dialog))
+        advanced_actions.addWidget(restore_rules)
+        layout.addLayout(advanced_actions)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确定")
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+
+        def update_warning_color():
+            palette = dialog.palette()
+            background = palette.window().color()
+            ink = palette.windowText().color()
+            red = readable_color(semantic_color("danger", background.lightness() < 128),
+                                 (background.name(),), 4.5, ink.name())
+            warning.setStyleSheet(f"QLabel#advancedRulesWarning {{ color: {red}; font-weight: 600; }}")
 
         def preview_appearance(*_args):
             self._appearance_mode = mode.currentData()
@@ -1737,11 +1756,13 @@ class StandardWindow(MainWindow):
             dialog.setPalette(self.palette())
             # Explicitly refresh the top-level dialog in addition to its parent.
             dialog.setStyleSheet(self.styleSheet())
+            update_warning_color()
 
         mode.currentIndexChanged.connect(preview_appearance)
         theme.currentIndexChanged.connect(preview_appearance)
         dialog.setPalette(self.palette())
         dialog.setStyleSheet(self.styleSheet())
+        update_warning_color()
         remember_dialog(dialog, "appearance")
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._settings.setValue("appearance/mode", self._appearance_mode)
@@ -1772,6 +1793,26 @@ class StandardWindow(MainWindow):
                 raise OSError("系统未能打开 TOML 文件，请使用文本编辑器手动打开。")
         except OSError as exc:
             QMessageBox.warning(owner, "无法打开规则文件", f"{path}\n{exc}")
+
+    def _restore_rules_file(self, parent: QWidget | None = None) -> None:
+        owner = parent or self
+        path = application_directory() / "rules.toml"
+        answer = QMessageBox.warning(
+            owner, "恢复默认规则",
+            "将以本版本内置的默认规则替换当前 rules.toml，所有自定义规则将被重置。"
+            "\n\n当前文件会备份为 rules.toml.bak。恢复后请重启软件，重新检查生成的图纸。"
+            f"\n\n文件位置：{path}\n\n确定恢复默认规则？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            restore_default_rules()
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(owner, "恢复规则失败", f"{path}\n{exc}")
+            return
+        QMessageBox.information(owner, "已恢复默认规则", "默认规则已恢复，重启软件后生效。")
 
     def _show_about(self) -> None:
         dialog = AboutDialog(self)

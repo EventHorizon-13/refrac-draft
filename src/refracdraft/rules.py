@@ -367,6 +367,27 @@ def prepare_editable_rules(directory: Path | None = None) -> Path:
     return path
 
 
+def restore_default_rules(directory: Path | None = None) -> Path:
+    """Restore validated bundled defaults atomically, keeping a pre-reset backup."""
+    from shutil import copy2
+    from tempfile import NamedTemporaryFile
+
+    default_rules()
+    path = (directory if directory is not None else application_directory()) / "rules.toml"
+    if path.exists():
+        copy2(path, path.with_suffix(".toml.bak"))
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, prefix=".rules-", suffix=".toml", delete=False) as target:
+            temporary = Path(target.name)
+            target.write(_DEFAULT_FILE.read_bytes())
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return path
+
+
 def rule_file_path(filename: str) -> Path:
     return (application_directory() / filename).resolve()
 
