@@ -151,9 +151,16 @@ def test_two_chamfers_meet_and_dimension_each_side(reverse):
     assert set(board.outline.points) == {(0, 0), (275, 0), (350, 200), (250, 300), (0, 300)}
     dimensions = {(row.orientation, row.label, row.line_position) for row in board.dimensions}
     assert {("horizontal", label, 300 + DIMENSION_EDGE_GAP_MM * 10) for label in ("250", "100")} <= dimensions
-    assert {("horizontal", label, -46.0) for label in ("275", "75")} <= dimensions
-    assert {("vertical", label, 396.0) for label in ("100", "200")} <= dimensions
-    assert ("horizontal", "350", -100.0) in dimensions
+    # Distances derive from the configured paper-space style, not a fixed 4.6/5.4 mm.
+    for orientation, label, expected in (
+        ("horizontal", "275", -DIMENSION_TEXT_EDGE_GAP_MM * 10),
+        ("horizontal", "75", -DIMENSION_TEXT_EDGE_GAP_MM * 10),
+        ("vertical", "100", 350 + DIMENSION_TEXT_EDGE_GAP_MM * 10),
+        ("vertical", "200", 350 + DIMENSION_TEXT_EDGE_GAP_MM * 10),
+        ("horizontal", "350", -(DIMENSION_TEXT_EDGE_GAP_MM + DIMENSION_LANE_GAP_MM) * 10),
+    ):
+        assert any(axis == orientation and text == label and pos == pytest.approx(expected)
+                   for axis, text, pos in dimensions)
 
 
 def test_chamfer_rejects_legs_outside_frame_and_preserves_legacy_outline():

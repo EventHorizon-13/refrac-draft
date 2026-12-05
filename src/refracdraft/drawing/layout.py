@@ -136,7 +136,10 @@ def view_bounds(view: ViewDrawing, denominator: int = 10) -> tuple[float, float,
         else:
             x = dim.line_position / denominator
             mid = (y1 + y2) / 2
-            left, right = min(left, x1, x2, x - ANNOTATION_CLEARANCE_MM * annotation_scale), max(right, x1, x2, x + ANNOTATION_CLEARANCE_MM * annotation_scale)
+            # Vertical dimension text is on the left (90-degree, dimtad=1).
+            # Reserve only witness/arrow clearance on the right, not a second text band.
+            left = min(left, x1, x2, x - ANNOTATION_CLEARANCE_MM * annotation_scale)
+            right = max(right, x1, x2, x + max(1.2, _DRAWING.dimension_extension_overshoot_mm))
             bottom, top = min(bottom, y1, y2, mid - pad), max(top, y1, y2, mid + pad)
     return left, bottom, right, top
 
@@ -209,7 +212,8 @@ def _space_dimension_lanes(view: ViewDrawing, denominator: int, anchor_bounds) -
                 label_low, label_high = _dimension_label_span(lo, hi, dim.label, scale)
                 arrow_extension = 2 * DIMENSION_ARROW_SIZE_MM * denominator
                 extra = arrow_extension if hi - lo < arrow_extension else 0.0
-                extents[index] = (lo, hi, min(lo - extra, label_low), max(hi + extra, label_high))
+                extents[index] = (lo, hi, min(lo - extra, label_low), max(hi + extra, label_high),
+                                  label_low, label_high, extra)
 
         for sign, boundary in ((-1, bounds[cross]), (1, bounds[cross + 2])):
             distance = {i: sign * (dimensions[i].line_position - boundary) for i in extents}
@@ -217,12 +221,18 @@ def _space_dimension_lanes(view: ViewDrawing, denominator: int, anchor_bounds) -
                              key=lambda i: (round(distance[i], 6), extents[i][0]))
             inside = {i: d for i, d in distance.items() if d <= 1e-6}
 
-            def overlaps(i: int, j: int) -> bool:
-                return extents[i][2] < extents[j][3] - 1e-6 and extents[i][3] > extents[j][2] + 1e-6
-
             def adjoins(i: int, j: int) -> bool:
                 return (abs(extents[i][0] - extents[j][1]) < 1e-6
                         or abs(extents[i][1] - extents[j][0]) < 1e-6)
+
+            def overlaps(i: int, j: int) -> bool:
+                a, b = extents[i], extents[j]
+                if adjoins(i, j) and not (a[6] or b[6]):
+                    # Adjacent measurements intentionally share an endpoint. Text
+                    # above the baseline may cross that endpoint without touching
+                    # the neighboring text; keep the chain on a single lane.
+                    return a[4] < b[5] - 1e-6 and a[5] > b[4] + 1e-6
+                return a[2] < b[3] - 1e-6 and a[3] > b[2] + 1e-6
 
             # A chain that already shares a baseline moves as one row.
             chains: list[list[int]] = []
@@ -555,8 +565,14 @@ def view_placement(drawing: ModuleDrawing) -> ViewPlacement:
     detail_height = _detail_block_height(drawing)
     below_height = detail_height + DETAIL_VIEW_CLEARANCE_MM if detail_height else 0.0
     below_gap = min(VIEW_CLEARANCE_MM, max(MIN_VERTICAL_VIEW_CLEARANCE_MM, available - views_span - below_height))
-    detail_on_side = bool(detail_height and views_span + below_gap + below_height > available + 1e-6)
     outline_bottom = drawing.board_view.outline.bounds[1] / denominator
+    side_height = max(views_span + VIEW_CLEARANCE_MM, outline_bottom - board_bottom + detail_height)
+    # Prefer the configured full clearance; only compress the vertical gap if
+    # a side detail block cannot fit vertically either.
+    detail_on_side = bool(detail_height and (
+        views_span + below_gap + below_height > available + 1e-6
+        or (below_gap < VIEW_CLEARANCE_MM - 1e-6 and side_height <= available + 1e-6)
+    ))
     side_x = side_view_offset(drawing)
     if detail_on_side:
         # The side text starts at the outline bottom, above any lower dimensions.
