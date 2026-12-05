@@ -1684,6 +1684,8 @@ class StandardWindow(MainWindow):
         heading.setProperty("role", "heading")
         layout.addWidget(heading)
         grid = QGridLayout()
+        grid.setVerticalSpacing(8)
+        grid.setHorizontalSpacing(10)
         mode = QComboBox()
         mode.setObjectName("appearanceMode")
         for key, title in APPEARANCE_MODES.items():
@@ -1705,6 +1707,7 @@ class StandardWindow(MainWindow):
         grid.setColumnStretch(1, 1)
         layout.addLayout(grid)
         sample = QFrame()
+        sample.setObjectName("appearancePreview")
         sample.setProperty("panel", True)
         sample_layout = QHBoxLayout(sample)
         sample_layout.addWidget(QLabel("主题预览"), 1)
@@ -1717,6 +1720,7 @@ class StandardWindow(MainWindow):
         advanced.setProperty("role", "heading")
         layout.addWidget(advanced)
         advanced_hint = QLabel("编辑规则文件可调整默认参数、规格选项和出图规则。修改后需重启软件。")
+        advanced_hint.setObjectName("advancedRulesHint")
         advanced_hint.setWordWrap(True)
         advanced_hint.setProperty("role", "secondary")
         layout.addWidget(advanced_hint)
@@ -1741,6 +1745,19 @@ class StandardWindow(MainWindow):
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
 
+        def fit_controls():
+            for control in (mode, theme, primary, edit_rules, restore_rules,
+                            buttons.button(QDialogButtonBox.StandardButton.Ok),
+                            buttons.button(QDialogButtonBox.StandardButton.Cancel)):
+                control.ensurePolished()
+                control.setMinimumHeight(max(control.sizeHint().height(), control.fontMetrics().height() + 12, 34))
+                control.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            layout.invalidate()
+            layout.activate()
+            minimum = layout.totalMinimumSize().expandedTo(QSize(420, 0))
+            dialog.setMinimumSize(minimum)
+            dialog.resize(dialog.size().expandedTo(minimum).expandedTo(dialog.sizeHint()))
+
         def update_warning_color():
             palette = dialog.palette()
             background = palette.window().color()
@@ -1757,13 +1774,16 @@ class StandardWindow(MainWindow):
             # Explicitly refresh the top-level dialog in addition to its parent.
             dialog.setStyleSheet(self.styleSheet())
             update_warning_color()
+            fit_controls()
 
         mode.currentIndexChanged.connect(preview_appearance)
         theme.currentIndexChanged.connect(preview_appearance)
         dialog.setPalette(self.palette())
         dialog.setStyleSheet(self.styleSheet())
         update_warning_color()
+        fit_controls()
         remember_dialog(dialog, "appearance")
+        fit_controls()
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._settings.setValue("appearance/mode", self._appearance_mode)
             self._settings.setValue("appearance/theme", self._appearance_theme)
