@@ -1090,12 +1090,24 @@ class DrawingGenerator:
                     group[0] = first_lowered
                     group_widths = compact_footer_group
             extra_width = max(0.0, available_width - sum(group_widths))
-            extra_each = extra_width / len(group)
-            distributed = [extra_each] * len(group)
+            # Allocate spare width to panels whose preferred (uncompressed) text
+            # width was reduced by the compact packing pass before sharing the rest.
+            preferred = [module_required_width(drawing, measure_detail) for drawing in group]
+            deficits = [max(0.0, target - width) for target, width in zip(preferred, group_widths)]
             if group[0].use_left_footer_space:
-                distributed[0] = min(extra_each, footer_limit - group_widths[0])
-                remaining_share = (extra_width - distributed[0]) / (len(group) - 1)
-                distributed[1:] = [remaining_share] * (len(group) - 1)
+                deficits[0] = min(deficits[0], max(0.0, footer_limit - group_widths[0]))
+            total_deficit = sum(deficits)
+            ratio = min(1.0, extra_width / total_deficit) if total_deficit else 0.0
+            distributed = [amount * ratio for amount in deficits]
+            remaining = max(0.0, extra_width - sum(distributed))
+            share = remaining / len(group)
+            if group[0].use_left_footer_space and len(group) > 1:
+                first_share = min(share, max(0.0, footer_limit - group_widths[0] - distributed[0]))
+                distributed[0] += first_share
+                remaining_share = (remaining - first_share) / (len(group) - 1)
+                distributed[1:] = [amount + remaining_share for amount in distributed[1:]]
+            else:
+                distributed = [amount + share for amount in distributed]
             placed: list[PlacedModule] = []
             panel_x = PAGE_LEFT_MM
             for panel_index, (drawing, required, extra) in enumerate(zip(group, group_widths, distributed)):

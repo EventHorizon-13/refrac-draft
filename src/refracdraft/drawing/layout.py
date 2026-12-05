@@ -564,6 +564,12 @@ def view_placement(drawing: ModuleDrawing) -> ViewPlacement:
     views_span = upper_top - upper_bottom + board_top - board_bottom
     detail_height = _detail_block_height(drawing)
     below_height = detail_height + DETAIL_VIEW_CLEARANCE_MM if detail_height else 0.0
+    # Use the reserved top margin only when needed to keep a full view gap.
+    # The visible geometry still stays at least 0.5 mm inside the frame.
+    shortage = views_span + below_height + VIEW_CLEARANCE_MM - available
+    if 0 < shortage <= 1.5 + 1e-6:
+        ceiling += shortage
+        available = ceiling - floor
     below_gap = min(VIEW_CLEARANCE_MM, max(MIN_VERTICAL_VIEW_CLEARANCE_MM, available - views_span - below_height))
     outline_bottom = drawing.board_view.outline.bounds[1] / denominator
     side_height = max(views_span + VIEW_CLEARANCE_MM, outline_bottom - board_bottom + detail_height)
@@ -746,6 +752,14 @@ def module_required_width(
     detail_x = view_placement(drawing).detail_x
     if detail_x is not None:
         details = _side_detail_width(drawing, detail_x, measure, include_emphasis=not compact) * detail_factor
+        if compact:
+            # Only unusually long final remarks are eligible for compaction;
+            # preserve ordinary production details at their measured width.
+            measure_line = measure or _detail_row_width
+            normal = max((_styled_detail_width(line, measure_line)
+                          for line in _detail_rows(drawing)[:-1]), default=0.0)
+            normal = normal * annotation_factor(drawing.scale_denominator) + DETAIL_WIDTH_CLEARANCE_MM
+            details = max(details, min(normal, _side_detail_width(drawing, detail_x, measure)))
         return max(PANEL_MIN_WIDTH_MM, _drawing_right(drawing) + margin + 0.5,
                    detail_x + details + margin + SIDE_DETAIL_RIGHT_MARGIN_MM)
     geometry_span = _view_right_edge(drawing, content_width) + margin

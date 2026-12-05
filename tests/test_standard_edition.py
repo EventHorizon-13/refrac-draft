@@ -953,7 +953,7 @@ def test_measured_details_pack_the_450mm_pair_without_compressing_text(tmp_path)
     )
     page, = drawing.pages
     assert [placed.drawing.module_id for placed in page.modules] == ["M1", "M2"]
-    assert any(not detail_vertical_anchor(placed)[1] for placed in page.modules)
+    assert any(not detail_vertical_anchor(placed)[1] for placed in page.modules), [view_placement(placed.drawing) for placed in page.modules]
     for placed in page.modules:
         module = placed.drawing
         layout = view_placement(module)
@@ -1129,7 +1129,7 @@ def test_tall_1120_style_pair_keeps_details_clear(tmp_path):
     output = export_dxf(doc, tmp_path / "side-details.dxf")
     details = list(ezdxf.readfile(output).modelspace().query("MTEXT"))
     placed_modules = [(page, placed) for page in doc.pages for placed in page.modules]
-    assert len(doc.pages) == 1
+    assert len(doc.pages) == 1, [(placed.drawing.module_id, view_placement(placed.drawing), detail_box(placed)) for _, placed in placed_modules]
     assert [placed.drawing.module_id for _, placed in placed_modules] == ["M1", "M2"]
     for (page, placed), detail in zip(placed_modules, details, strict=True):
         left, width = detail_box(placed)
@@ -1177,7 +1177,7 @@ def test_side_details_use_the_panel_width_without_wrapping(note):
             assert left + width == pytest.approx(placed.x_mm + placed.panel_width_mm - SIDE_DETAIL_RIGHT_MARGIN_MM)
             lines = detail_lines(placed)
             assert lines == placed.drawing.details
-            assert all(detail_line_width_factor(line, width) == 1.0 for line in lines[:-1])
+            assert all(detail_line_width_factor(line, width) == 1.0 for line in lines[:-1]), (placed.drawing.module_id, width, [(line, detail_line_width_factor(line, width)) for line in lines])
             assert (detail_line_width_factor(lines[-1], width) < 1.0) == long_note
 
 
