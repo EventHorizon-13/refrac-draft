@@ -1833,3 +1833,10 @@ def test_generated_fallback_renders_each_page_at_origin(monkeypatch, tmp_path):
     monkeypatch.setattr(exporter, "_render_page", render)
     export_pdf(drawing, tmp_path / "fallback.pdf", workers=1)
     assert events == [0, 1, 2]
+
+
+def test_unmeasured_detail_width_respects_gb_bigfont_cells_and_fallback_glyphs():
+    from refracdraft.drawing.layout import _detail_row_width
+    assert _detail_row_width("模块加工图") == pytest.approx(5 * DETAIL_TEXT_SIZE_MM * 1.08)
+    assert _detail_row_width("ABC") == pytest.approx(3 * DETAIL_TEXT_SIZE_MM * 0.87)
+    assert _detail_row_width("𠮷") > _detail_row_width("模")

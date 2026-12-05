@@ -658,8 +658,14 @@ def _detail_block_height(drawing: ModuleDrawing) -> float:
 
 
 def _detail_row_width(line: str) -> float:
-    # Use the same fallback estimate for packing and for rendering.
-    return _text_width(line, 0.82, 1.39) * 1.06
+    # Estimate the deliverable DXF's GB bigfont, not a wide outline substitute.
+    # GBK characters occupy a square cell; allow 8% clearance. Unsupported
+    # characters keep the conservative fallback allowance used by SHX measurement.
+    return DETAIL_TEXT_SIZE_MM * sum(
+        0.35 if char.isspace() else 0.87 if char.isascii() else
+        1.08 if char.encode("gbk", errors="ignore") else 1.48
+        for char in line
+    )
 
 
 def _styled_detail_width(line: str, measure: Callable[[str], float]) -> float:

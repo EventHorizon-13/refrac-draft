@@ -871,9 +871,30 @@ def export_pdf(
         if shared_reference is None and reference is not None and reference.is_file():
             shared_reference = ezdxf.readfile(reference)
 
+        # The fallback outline font can be wider than GB bigfont. Refit only
+        # temporary PDF detail text to the allocated panel; keep DXF geometry,
+        # scale and editable dimension style identical to the deliverable.
+        plot_measure = None
+        if main_shx is None and selected_font_path is not None:
+            try:
+                fonts.font_manager.scan_folder(selected_font_path.parent)
+                plot_font = fonts.make_font(selected_font_path.name, DETAIL_TEXT_SIZE_MM)
+                from functools import lru_cache
+                plot_measure = lru_cache(maxsize=4096)(plot_font.text_width)
+            except (OSError, ValueError, RuntimeError):
+                plot_measure = None
+
         def page_builder(index):
+            plot_document = document
+            if plot_measure is not None:
+                pages = list(document.pages)
+                page = pages[index]
+                pages[index] = replace(page, modules=tuple(
+                    replace(placed, measure_detail=plot_measure) for placed in page.modules
+                ))
+                plot_document = replace(document, pages=tuple(pages))
             return build_dxf_document(
-                document, reference, page_indices=(index,), page_at_origin=True,
+                plot_document, reference, page_indices=(index,), page_at_origin=True,
                 reference_document=shared_reference,
             )
 
