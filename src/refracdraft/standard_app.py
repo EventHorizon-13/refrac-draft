@@ -390,8 +390,15 @@ def main() -> None:
                 raise ValueError("关于窗口缺少项目主页按钮")
             if "https://github.com/EventHorizon-13" not in about.contributor_link.text():
                 raise ValueError("关于窗口缺少主要贡献者个人主页链接")
-            if about.findChild(QLabel, "aboutDescription") is None:
-                raise ValueError("关于窗口缺少软件说明")
+            description = about.findChild(QLabel, "aboutDescription")
+            if description is None or description.text().splitlines() != [
+                "使用 Python 编写的开源参数化陶瓷纤维模块加工图生成器。", "采用 MIT 许可证发布。"
+            ]:
+                raise ValueError("关于窗口简介未按完整句子分行")
+            if title_label.font().weight() != QFont.Weight.Medium:
+                raise ValueError("关于窗口标题字重异常")
+            if about.footer_separator.height() != 1:
+                raise ValueError("关于窗口底部分隔线异常")
             components = ComponentsDialog(about)
             if components.windowTitle() != "组件与许可" or components.components.count() < 3:
                 raise ValueError("组件与许可独立页面缺少组件")

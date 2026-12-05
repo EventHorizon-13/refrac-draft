@@ -5,7 +5,7 @@ from threading import Event
 from time import monotonic
 
 from PySide6.QtCore import QEvent, Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QLayout,
                                QProgressBar, QPushButton, QVBoxLayout)
 
@@ -53,16 +53,16 @@ class AboutDialog(QDialog):
         title = QLabel("模块加工图生成器")
         title.setObjectName("aboutTitle")
         font = title.font()
-        font.setBold(True)
+        font.setWeight(QFont.Weight.Medium)
         if font.pointSizeF() > 0:
             font.setPointSizeF(max(15.0, font.pointSizeF() + 4.0))
         else:
             font.setPixelSize(max(20, font.pixelSize() + 5))
         title.setFont(font)
         header = QHBoxLayout()
-        header.setSpacing(14)
+        header.setSpacing(12)
         title_box = QVBoxLayout()
-        title_box.setSpacing(4)
+        title_box.setSpacing(5)
         title_box.addWidget(title)
         version_label = QLabel(f"v{app_version()} · Windows x64 便携版")
         version_label.setObjectName("versionLabel")
@@ -72,23 +72,17 @@ class AboutDialog(QDialog):
         icon = QLabel()
         icon.setObjectName("aboutIcon")
         icon.setPixmap(QApplication.windowIcon().pixmap(64, 64))
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header.addWidget(icon, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(header)
 
-        description = QLabel("使用 Python 编写的开源参数化陶瓷纤维模块加工图生成器，采用 MIT 许可证发布。")
+        description = QLabel("使用 Python 编写的开源参数化陶瓷纤维模块加工图生成器。\n采用 MIT 许可证发布。")
         description.setObjectName("aboutDescription")
         description.setWordWrap(True)
         description.setProperty("role", "secondary")
         layout.addWidget(description)
 
-        def separator():
-            line = QFrame()
-            line.setFrameShape(QFrame.Shape.HLine)
-            line.setFrameShadow(QFrame.Shadow.Plain)
-            line.setFixedHeight(1)
-            return line
-
-        layout.addWidget(separator())
+        layout.addSpacing(4)
         info = QGridLayout()
         info.setHorizontalSpacing(10)
         info.setVerticalSpacing(7)
@@ -130,7 +124,12 @@ class AboutDialog(QDialog):
         self.progress.setRange(0, 100)
         self.progress.hide()
         layout.addWidget(self.progress)
-        layout.addWidget(separator())
+        layout.addSpacing(2)
+        self.footer_separator = QFrame()
+        self.footer_separator.setObjectName("aboutFooterSeparator")
+        self.footer_separator.setFrameShape(QFrame.Shape.NoFrame)
+        self.footer_separator.setFixedHeight(1)
+        layout.addWidget(self.footer_separator)
         actions = QHBoxLayout()
         self.check = QPushButton("检查更新")
         self.check.clicked.connect(self._check_updates)
@@ -183,8 +182,12 @@ class AboutDialog(QDialog):
             link = readable_color(accent, (window,), 4.5, ink)
         else:
             link = palette.color(palette.ColorRole.Link).name()
-        self.components.setText(f'<a style="color:{link}; text-decoration:underline" href="components">组件与许可</a>')
-        self.contributor_link.setText(f'<a style="color:{link}; text-decoration:underline" href="https://github.com/EventHorizon-13">EventHorizon-13</a>')
+        bg, fg = QColor(window), QColor(ink)
+        amount = 0.14
+        stroke = QColor(*(round(a + (b - a) * amount) for a, b in zip(bg.getRgb()[:3], fg.getRgb()[:3]))).name()
+        self.footer_separator.setStyleSheet(f"QFrame#aboutFooterSeparator {{ background: {stroke}; border: 0; }}")
+        self.components.setText(f'<a style="color:{link}; text-decoration:none" href="components">组件与许可</a>')
+        self.contributor_link.setText(f'<a style="color:{link}; text-decoration:none" href="https://github.com/EventHorizon-13">EventHorizon-13</a>')
 
     def _show_components(self):
         dialog = ComponentsDialog(self)
