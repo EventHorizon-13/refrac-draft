@@ -297,7 +297,7 @@ def equal_segment_values(values: dict[str, str | bool]) -> tuple[float, float] |
     return equal_segment_layout(length, int(count))
 
 
-def _last_anchor_station(values: dict[str, str | bool], length: float) -> float | None:
+def _anchor_station_bounds(values: dict[str, str | bool], length: float) -> tuple[float, float] | None:
     count_value = _input_number(values["anchor_count"])
     if count_value is None or not count_value.is_integer():
         return None
@@ -315,7 +315,7 @@ def _last_anchor_station(values: dict[str, str | bool], length: float) -> float 
         if isinstance(spacing, tuple) and len(spacing) != count - 1:
             return None
     station = start + anchor_spacing_span(spacing, count)
-    return station if station <= length else None
+    return (start, station) if 0 <= start <= station <= length else None
 
 
 def standard_taper_label(value: str) -> str:
@@ -334,14 +334,16 @@ def _automatic_anchor_length(values: dict[str, str | bool], length: float | None
         small = _input_number(values["small_head_mm"])
         if front_taper:
             span = length
-            station = _last_anchor_station(values, length) if length is not None else None
+            bounds = _anchor_station_bounds(values, length) if length is not None else None
+            station = (bounds[0] if small is not None and small > height else bounds[1]) if bounds else None
         else:
             span = _input_number(values["thickness_mm"])
             depth = _input_number(values["embedment_depth_mm"])
             station = board_anchor_top_offset(AnchorType(anchor_type), depth)
-        if span is None or station is None or station > span or small is None or small >= height:
+        if span is None or station is None or station > span or small is None or small == height:
             return ""
-        # The big head is at station zero. A common front-taper length must fit the last anchor.
+        # The entered big-head end is at station zero, even for a reverse taper.
+        # A common front-taper pin length must fit the shortest occupied station.
         height -= (height - small) * station / span
 
     if anchor_type == AnchorType.WELDED_DIAMOND:

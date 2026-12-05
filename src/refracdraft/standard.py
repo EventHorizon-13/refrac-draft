@@ -133,15 +133,15 @@ def build_standard_module(
     else:
         big = _positive(values.big_head_mm, "大头", module_id)
         small = _positive(values.small_head_mm, "小头", module_id)
-        if big <= small:
-            raise ValueError(f"{module_id}: 大头必须大于小头")
+        if big == small:
+            raise ValueError(f"{module_id}: 两端尺寸相等时请使用普通模块")
         # A tapered standard module has one expansion length: it always follows the big head.
         expansion = big
         if values.taper_type == GeometryType.FRONT_TAPER:
             data.update(
                 geometry_type=GeometryType.FRONT_TAPER,
                 expansion_length_mm=expansion,
-                front_height_mm=big,
+                front_height_mm=max(big, small),
                 front_left_height_mm=big,
                 front_right_height_mm=small,
                 side_length_mm=None,
@@ -152,7 +152,7 @@ def build_standard_module(
             data.update(
                 geometry_type=GeometryType.SIDE_TAPER,
                 expansion_length_mm=expansion,
-                front_height_mm=expansion,
+                front_height_mm=max(big, small),
                 front_left_height_mm=None,
                 front_right_height_mm=None,
                 side_length_mm=thickness,
@@ -281,11 +281,11 @@ def standard_module_values(
     if module.geometry_type == GeometryType.FRONT_TAPER:
         left = module.front_left_height_mm or module.front_height_mm
         right = module.front_right_height_mm or module.front_height_mm
-        big, small = max(left, right), min(left, right)
+        big, small = left, right
     elif module.geometry_type == GeometryType.SIDE_TAPER:
         left = module.side_left_height_mm or module.front_height_mm
         right = module.side_right_height_mm or module.front_height_mm
-        big, small = max(left, right), min(left, right)
+        big, small = left, right
     else:
         big = small = None
     return StandardModuleValues(

@@ -175,11 +175,57 @@ def test_standard_taper_rows_map_big_small_and_type(taper_type, expected_side):
         assert built.side_right_height_mm == 220
 
 
-def test_standard_taper_rejects_inverted_heads():
-    values = StandardModuleValues(
-        "T2", 300, 300, 230, True, big_head_mm=200, small_head_mm=220
-    )
-    with pytest.raises(ValueError, match="大头必须大于小头"):
+@pytest.mark.parametrize("taper_type", [GeometryType.FRONT_TAPER, GeometryType.SIDE_TAPER])
+def test_standard_taper_preserves_reverse_heads_through_json_excel_and_drawing(tmp_path, taper_type):
+    values = dict(DEFAULT_ROW, module_id="T2", length_mm="600", thickness_mm="230",
+                  taper_enabled=True, big_head_mm="200", small_head_mm="320",
+                  taper_type=taper_type, anchor_enabled=False)
+    module, board, anchor = build_standard_row(values)
+    assert module.expansion_length_mm == 200
+    assert module.front_height_mm == 320
+    project = Project(modules=[module], boards=[board], anchors=[anchor])
+    workbook = tmp_path / "reverse.xlsx"
+    export_standard_excel(project, workbook)
+    for restored in (project, Project.model_validate_json(project.model_dump_json()), import_project_xlsx(workbook)):
+        part = restored.modules[0]
+        row = row_values_from_models(part, restored.boards[0], restored.anchors[0])
+        assert (row["big_head_mm"], row["small_head_mm"]) == ("200", "320")
+        assert row["expansion_length_mm"] == "200"
+        rebuilt, _, _ = build_standard_row(row)
+        assert rebuilt.front_height_mm == 320
+        drawing = DrawingGenerator().build_module(restored, part)
+        view = drawing.front_view if taper_type == GeometryType.FRONT_TAPER else drawing.side_view
+        assert view is not None
+        left, right = view.outline.points[0], view.outline.points[1]
+        assert left[1] == pytest.approx(60)
+        assert right[1] == pytest.approx(0)
+        assert {"200", "320"} <= {dim.label for dim in view.dimensions}
+        assert drawing.front_view.outline.bounds[3] == pytest.approx(320)
+
+
+def test_reverse_front_taper_automatic_pin_uses_shortest_anchor_station():
+    values = dict(DEFAULT_ROW, length_mm="600", thickness_mm="230",
+                  taper_enabled=True, taper_type="正常敲", big_head_mm="200", small_head_mm="320",
+                  anchor_enabled=True, anchor_type="M型", anchor_position_mm="60",
+                  anchor_spacing_mm="300", anchor_count="2", anchor_length_mm=AUTOMATIC)
+    # At x=60 the local height is 212 mm, so the 50 mm allowance limits the pin to 150 mm.
+    assert build_standard_row(values)[2].length_mm == 150
+    values.update(anchor_position_mm=EQUAL_SEGMENTS, anchor_count="3")
+    assert build_standard_row(values)[2].length_mm == 150
+
+
+def test_reverse_side_taper_automatic_pin_uses_actual_embedment_station():
+    values = dict(DEFAULT_ROW, length_mm="600", thickness_mm="240",
+                  taper_enabled=True, taper_type="侧敲", big_head_mm="200", small_head_mm="320",
+                  anchor_enabled=True, anchor_type="菱形", embedment_depth_mm="100",
+                  anchor_position_mm="60", anchor_spacing_mm="300", anchor_count="2", anchor_length_mm=AUTOMATIC)
+    # Local height at station 100 is 250; allowance leaves 200.
+    assert build_standard_row(values)[2].length_mm == 200
+
+
+def test_standard_taper_rejects_equal_heads():
+    values = StandardModuleValues("T3", 300, 300, 230, True, big_head_mm=220, small_head_mm=220)
+    with pytest.raises(ValueError, match="两端尺寸相等"):
         build_standard_module(None, values)
 
 

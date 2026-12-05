@@ -1928,15 +1928,19 @@ class StandardWindow(MainWindow):
             options = {}
             if geometry != GeometryType.NORMAL:
                 small = float(str(values["small_head_mm"]).replace(",", ""))
-                if not 0 < small < height:
-                    raise ValueError("小头尺寸须为正数且小于大头")
+                if not 0 < small < float("inf"):
+                    raise ValueError("请填写有效的小头尺寸")
+                if small == height:
+                    raise ValueError("两端尺寸相等时请使用普通模块")
                 if geometry == GeometryType.FRONT_TAPER:
                     options = {"front_left_height_mm": height, "front_right_height_mm": small}
                 else:
                     options = {"side_length_mm": thickness, "side_left_height_mm": height, "side_right_height_mm": small}
             module = ModuleParameters(
                 module_id=str(values["module_id"]) or f"第 {row + 1} 行",
-                geometry_type=geometry, front_width_mm=length, front_height_mm=height,
+                geometry_type=geometry, front_width_mm=length,
+                front_height_mm=max(height, small) if geometry != GeometryType.NORMAL else height,
+                expansion_length_mm=height,
                 board_face_width_mm=length, board_face_height_mm=thickness, **options,
             )
         except ValueError as exc:

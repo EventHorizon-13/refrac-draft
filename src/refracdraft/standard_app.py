@@ -384,8 +384,8 @@ def main() -> None:
             if title_label is None or title_label.text() != "模块加工图生成器":
                 raise ValueError("关于窗口标题未中文化")
             from refracdraft.ui.components import ComponentsDialog
-            if not isinstance(about.components, QLabel) or 'href="components"' not in about.components.text() or "组件与许可" not in about.components.text():
-                raise ValueError("关于窗口缺少组件与许可文字链接")
+            if not isinstance(about.components, QPushButton) or about.components.text() != "组件与许可":
+                raise ValueError("关于窗口缺少整行组件与许可按钮")
             if not isinstance(about.project_link, QPushButton) or about.project_link.text() != "项目主页":
                 raise ValueError("关于窗口缺少项目主页按钮")
             if "https://github.com/EventHorizon-13" not in about.contributor_link.text():
@@ -404,8 +404,19 @@ def main() -> None:
                 raise ValueError("关于窗口图标尺寸异常")
             if about_icon.mapTo(about, about_icon.rect().topRight()).x() >= title_label.mapTo(about, title_label.rect().topLeft()).x():
                 raise ValueError("关于窗口图标未置于标题左侧")
-            if 'href="components"' not in about.components_arrow.text():
-                raise ValueError("组件与许可右侧入口异常")
+            if not about.components_arrow.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents):
+                raise ValueError("组件与许可右侧箭头拦截鼠标事件")
+            about.show()
+            app.processEvents()
+            with patch.object(about, "_show_components") as open_components:
+                for x in (3, about.components.width() // 2, about.components.width() - 3):
+                    QTest.mouseClick(about.components, Qt.MouseButton.LeftButton,
+                                     pos=QPoint(x, about.components.height() // 2))
+                about.components.setFocus()
+                QTest.keyClick(about.components, Qt.Key.Key_Space)
+                if open_components.call_count != 4:
+                    raise ValueError("组件与许可未支持整行点击或键盘操作")
+            about.hide()
             components = ComponentsDialog(about)
             if components.windowTitle() != "组件与许可" or components.components.count() < 3:
                 raise ValueError("组件与许可独立页面缺少组件")

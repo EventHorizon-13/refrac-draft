@@ -7,7 +7,7 @@ from time import monotonic
 from PySide6.QtCore import QEvent, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QLayout,
-                               QProgressBar, QPushButton, QVBoxLayout)
+                               QProgressBar, QPushButton, QSizePolicy, QVBoxLayout)
 
 from refracdraft.release import PROJECT_URL, RELEASES_URL, app_version, build_time_display
 from refracdraft.ui.components import ComponentsDialog
@@ -86,8 +86,8 @@ class AboutDialog(QDialog):
         self.info_panel = QFrame()
         self.info_panel.setObjectName("aboutInfoPanel")
         panel_layout = QVBoxLayout(self.info_panel)
-        panel_layout.setContentsMargins(12, 10, 12, 10)
-        panel_layout.setSpacing(8)
+        panel_layout.setContentsMargins(1, 1, 1, 1)
+        panel_layout.setSpacing(0)
         self.info_separators = []
 
         def add_separator():
@@ -96,11 +96,15 @@ class AboutDialog(QDialog):
             line.setFrameShape(QFrame.Shape.NoFrame)
             line.setFixedHeight(1)
             self.info_separators.append(line)
-            panel_layout.addWidget(line)
+            separator_row = QHBoxLayout()
+            separator_row.setContentsMargins(11, 0, 11, 0)
+            separator_row.addWidget(line)
+            panel_layout.addLayout(separator_row)
 
         def add_info_row(caption, value):
             row = QHBoxLayout()
             row.setSpacing(8)
+            row.setContentsMargins(11, 8, 11, 8)
             label = QLabel(caption)
             label.setProperty("role", "secondary")
             row.addWidget(label)
@@ -123,23 +127,23 @@ class AboutDialog(QDialog):
         add_info_row("编译时间", build_label)
         add_separator()
 
-        self.components = QLabel()
+        self.components = QPushButton("组件与许可")
         self.components.setObjectName("componentsLink")
-        self.components.setTextFormat(Qt.TextFormat.RichText)
-        self.components.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse |
-                                                Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
-        self.components.linkActivated.connect(lambda _href: self._show_components())
+        self.components.setAccessibleName("组件与许可")
+        self.components.setAutoDefault(False)
+        self.components.setDefault(False)
         self.components.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.components_arrow = QLabel()
-        self.components_arrow.setTextFormat(Qt.TextFormat.RichText)
-        self.components_arrow.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        self.components_arrow.linkActivated.connect(lambda _href: self._show_components())
-        self.components_arrow.setCursor(Qt.CursorShape.PointingHandCursor)
-        components_row = QHBoxLayout()
-        components_row.addWidget(self.components)
-        components_row.addStretch(1)
-        components_row.addWidget(self.components_arrow)
-        panel_layout.addLayout(components_row)
+        self.components.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.components.setMinimumHeight(38)
+        self.components.clicked.connect(lambda _checked=False: self._show_components())
+        self.components_arrow = QLabel("›", self.components)
+        self.components_arrow.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.components_arrow.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        arrow_layout = QHBoxLayout(self.components)
+        arrow_layout.setContentsMargins(11, 0, 11, 0)
+        arrow_layout.addStretch(1)
+        arrow_layout.addWidget(self.components_arrow, 0, Qt.AlignmentFlag.AlignVCenter)
+        panel_layout.addWidget(self.components)
         layout.addWidget(self.info_panel)
 
         self.status = QLabel()
@@ -220,8 +224,19 @@ class AboutDialog(QDialog):
             f"QFrame#aboutInfoPanel {{ background: {card}; border: 1px solid {stroke}; border-radius: 8px; }}")
         for line in self.info_separators:
             line.setStyleSheet(f"QFrame#aboutInfoSeparator {{ background: {stroke}; border: 0; }}")
-        self.components.setText(f'<a style="color:{ink}; text-decoration:none" href="components">组件与许可</a>')
-        self.components_arrow.setText(f'<a style="color:{ink}; text-decoration:none; font-size:16px" href="components">›</a>')
+        hover = blend(0.10) if self.styleSheet() else palette.highlight().color().name()
+        pressed = blend(0.16) if self.styleSheet() else hover
+        hover_ink = ink if self.styleSheet() else palette.highlightedText().color().name()
+        focus = palette.color(palette.ColorRole.Highlight).name()
+        self.components.setStyleSheet(
+            f"QPushButton#componentsLink {{ text-align: left; padding: 0 32px 0 10px;"
+            f" min-height: 36px; background: transparent; color: {ink}; border: 1px solid transparent;"
+            " border-radius: 0; border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }"
+            f"QPushButton#componentsLink:hover {{ background: {hover}; color: {hover_ink}; }}"
+            f"QPushButton#componentsLink:pressed {{ background: {pressed}; color: {hover_ink}; }}"
+            f"QPushButton#componentsLink:focus {{ border-color: {focus}; }}")
+        self.components_arrow.setStyleSheet(
+            f"QLabel {{ color: {ink}; background: transparent; border: 0; font-size: 18px; }}")
         self.contributor_link.setText(f'<a style="color:{link}; text-decoration:none" href="https://github.com/EventHorizon-13">EventHorizon-13</a>')
 
     def _show_components(self):
