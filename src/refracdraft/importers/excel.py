@@ -216,6 +216,15 @@ def _normalize_row(row: dict[str, Any], group: str) -> dict[str, Any]:
         elif field in {"positions", "custom_opening"} and isinstance(value, str):
             value = json.loads(value) if value.strip().startswith("[") else value
         normalized[field] = value
+    # Explicit legacy end-height columns take precedence over historical names.
+    if group == "modules" and normalized.get("geometry_type") in (
+        GeometryType.FRONT_TAPER, GeometryType.SIDE_TAPER,
+    ):
+        headers = {str(key).strip() for key in row}
+        explicit_front = bool(headers & {"front_left_height_mm", "front_right_height_mm", "正面左高", "正面右高", "正面左端高度", "正面右端高度"})
+        explicit_side = bool(headers & {"side_left_height_mm", "side_right_height_mm", "侧面左高", "侧面右高", "侧面左端高度", "侧面右端高度", "侧面大头", "侧面小头"})
+        if explicit_front != explicit_side:
+            normalized["geometry_type"] = GeometryType.FRONT_TAPER if explicit_front else GeometryType.SIDE_TAPER
     if group == "modules" and normalized.get("geometry_type") in (
         GeometryType.FRONT_TAPER, GeometryType.SIDE_TAPER,
     ) and (
