@@ -85,7 +85,7 @@ class Defaults(RuleSection):
     taper_enabled: bool
     big_head_mm: Positive
     small_head_mm: Positive
-    taper_type: Literal["正常敲", "侧敲"]
+    taper_type: Literal["正常敲", "侧敲", "反敲"]
     board_exists: bool
     show_upper_board: bool
     show_lower_board: bool
@@ -147,6 +147,7 @@ class Remarks(RuleSection):
     welded_diamond_leader: str
     front_taper: str
     side_taper: str
+    reverse_taper: str = "反敲"
     separator: str
     by_anchor: dict[Name, str] = Field(default_factory=dict)
 

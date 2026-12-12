@@ -14,7 +14,7 @@ LAYER_MARK_ACI = _RULES.drawing.layer_mark_aci
 LAYER_MARK_LINEWEIGHT = 18
 LEADER_ACI = _RULES.drawing.leader_aci
 INSERT_ANCHOR_ACI = _RULES.drawing.insert_anchor_aci
-_TAPER_TEXT = {text for text in ("正常敲", "正敲", "侧敲", _RULES.remarks.front_taper, _RULES.remarks.side_taper) if text}
+_TAPER_TEXT = {text for text in ("正常敲", "正敲", "侧敲", "反敲", _RULES.remarks.front_taper, _RULES.remarks.side_taper, _RULES.remarks.reverse_taper) if text}
 TAPER_LABEL_PATTERN = re.compile("|".join(map(re.escape, sorted(_TAPER_TEXT, key=lambda text: (-len(text), text)))))
 _REMARK_PREFIX = _RULES.labels.remark.partition("{remark}")[0]
 TAPER_LABEL_SCALE = _RULES.drawing.taper_note_scale

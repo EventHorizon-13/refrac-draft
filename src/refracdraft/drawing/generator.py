@@ -545,14 +545,17 @@ class DrawingGenerator:
         front_symbol_lineweights: list[int] = []
         front_symbol_linetypes: list[str] = []
         front_internal_lines: list[Polyline] = []
-        if module.geometry_type == GeometryType.SIDE_TAPER:
+        front_hidden_lines: list[Polyline] = []
+        if module.geometry_type in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER):
             small_head = min(
                 module.side_left_height_mm or module.front_height_mm,
                 module.side_right_height_mm or module.front_height_mm,
             )
-            front_internal_lines.extend(
-                _small_head_contour_lines(module.front_width_mm, module.front_height_mm, small_head)
-            )
+            contours = _small_head_contour_lines(module.front_width_mm, module.front_height_mm, small_head)
+            if module.geometry_type == GeometryType.REVERSE_TAPER:
+                front_hidden_lines.extend(contours)
+            else:
+                front_internal_lines.extend(contours)
         positions = _anchor_positions(anchor, module.board_face_width_mm, module.board_face_height_mm)
         if module.front_outline:
             for x, _y in positions:
@@ -589,7 +592,7 @@ class DrawingGenerator:
             front_points = ()
         front_view = ViewDrawing(
             "front", "正面", front, front_dims, tuple(front_symbols), front_points,
-            internal_lines=tuple(front_internal_lines), layer_marks=front_marks,
+            internal_lines=tuple(front_internal_lines), hidden_lines=tuple(front_hidden_lines), layer_marks=front_marks,
             anchor_symbol_colors=tuple(front_symbol_colors),
             anchor_symbol_lineweights=tuple(front_symbol_lineweights),
             anchor_symbol_linetypes=tuple(front_symbol_linetypes),

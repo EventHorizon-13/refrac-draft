@@ -140,6 +140,8 @@ def _enum_value(field: str, value: Any) -> Any:
             if token in v:
                 return normalized
     if field == "geometry_type":
+        if "反敲" in v:
+            return GeometryType.REVERSE_TAPER
         if "侧敲" in v:
             return "侧敲"
         if "正常敲" in v or "正敲" in v:
@@ -226,9 +228,9 @@ def _normalize_row(row: dict[str, Any], group: str) -> dict[str, Any]:
         if explicit_front != explicit_side:
             normalized["geometry_type"] = GeometryType.FRONT_TAPER if explicit_front else GeometryType.SIDE_TAPER
     if group == "modules" and normalized.get("geometry_type") in (
-        GeometryType.FRONT_TAPER, GeometryType.SIDE_TAPER,
+        GeometryType.FRONT_TAPER, GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER,
     ) and (
-        normalized.get("geometry_type") == GeometryType.SIDE_TAPER
+        normalized.get("geometry_type") in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER)
         or "side_length_mm" in normalized
     ):
         header_names = {str(name).strip() for name in row}
@@ -237,7 +239,10 @@ def _normalize_row(row: dict[str, Any], group: str) -> dict[str, Any]:
             ("front_right_height_mm", "side_right_height_mm", {"小头", "小头高度", "短边"}),
         ):
             if side_field not in normalized and front_field in normalized and header_names & generic_headers:
-                normalized[side_field] = normalized.pop(front_field)
+                target = side_field
+                if normalized.get("geometry_type") == GeometryType.REVERSE_TAPER:
+                    target = "side_right_height_mm" if side_field == "side_left_height_mm" else "side_left_height_mm"
+                normalized[target] = normalized.pop(front_field)
     return normalized
 
 
@@ -352,10 +357,11 @@ def _legacy_defaults(row: dict[str, Any], group: str) -> dict[str, Any]:
         if row.get("geometry_type") == GeometryType.FRONT_TAPER:
             row.setdefault("front_left_height_mm", float(DEFAULT_ROW["big_head_mm"]))
             row.setdefault("front_right_height_mm", float(DEFAULT_ROW["small_head_mm"]))
-        elif row.get("geometry_type") == GeometryType.SIDE_TAPER:
+        elif row.get("geometry_type") in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER):
+            reverse = row.get("geometry_type") == GeometryType.REVERSE_TAPER
             row.setdefault("side_length_mm", row["board_face_height_mm"])
-            row.setdefault("side_left_height_mm", float(DEFAULT_ROW["big_head_mm"]))
-            row.setdefault("side_right_height_mm", float(DEFAULT_ROW["small_head_mm"]))
+            row.setdefault("side_left_height_mm", float(DEFAULT_ROW["small_head_mm" if reverse else "big_head_mm"]))
+            row.setdefault("side_right_height_mm", float(DEFAULT_ROW["big_head_mm" if reverse else "small_head_mm"]))
     elif group == "anchors":
         row.setdefault("exists", len(row) > 1)
         positions = row.get("positions")

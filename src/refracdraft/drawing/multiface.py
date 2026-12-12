@@ -34,7 +34,7 @@ def _to_view(solid: Manifold, face: CutFace, length: float, thickness: float) ->
 
 def _plate_plane(module: ModuleParameters, upper: bool) -> tuple[float, float, float]:
     front_taper = module.geometry_type == GeometryType.FRONT_TAPER
-    side_taper = module.geometry_type == GeometryType.SIDE_TAPER
+    side_taper = module.geometry_type in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER)
     if not (front_taper or side_taper):
         return 0.0, 0.0, module.front_height_mm if upper else 0.0
     left = module.front_left_height_mm if front_taper else module.side_left_height_mm

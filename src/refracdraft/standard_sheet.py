@@ -36,7 +36,8 @@ EQUAL_SEGMENTS = LayoutMode.EQUAL_SEGMENTS.value
 STANDARD_LINK_VERSION = 2
 TAPER_LABEL_VERSION = 3
 # Keep serialized geometry IDs stable; these are the manufacturing labels.
-TAPER_LABELS = {GeometryType.SIDE_TAPER: "正常敲", GeometryType.FRONT_TAPER: "侧敲"}
+TAPER_LABELS = {GeometryType.SIDE_TAPER: "正常敲", GeometryType.FRONT_TAPER: "侧敲",
+                GeometryType.REVERSE_TAPER: "反敲"}
 AUTOMATIC_FIELDS = ("structure_type", "board_material", "anchor_material", "hose_spec", "anchor_length_mm", "source_note")
 DEFAULT_AUTOMATIC_FIELDS = _DEFAULTS.automatic_fields
 EMPTY_SELECTS_AUTOMATIC = ("structure_type", "board_material", "hose_spec")
@@ -327,6 +328,8 @@ def standard_taper_label(value: str) -> str:
 
 def _taper_remark(value: str) -> str:
     label = standard_taper_label(value)
+    if label == "反敲":
+        return _REMARKS.reverse_taper
     configured = (_REMARKS.front_taper if label == TAPER_LABELS[GeometryType.FRONT_TAPER]
                   else _REMARKS.side_taper)
     # Existing portable rules.toml files may contain the old stock labels.
@@ -343,7 +346,8 @@ def _automatic_anchor_length(values: dict[str, str | bool], length: float | None
     pin_length = anchor_type in (AnchorType.M_SHAPE, AnchorType.DIAMOND)
     label = standard_taper_label(values["taper_type"])
     front_taper = tapered and label == TAPER_LABELS[GeometryType.FRONT_TAPER]
-    if front_taper or (tapered and pin_length and label == TAPER_LABELS[GeometryType.SIDE_TAPER]):
+    reverse = tapered and label == TAPER_LABELS[GeometryType.REVERSE_TAPER]
+    if front_taper or (tapered and pin_length and (label == TAPER_LABELS[GeometryType.SIDE_TAPER] or reverse)):
         small = _input_number(values["small_head_mm"])
         if front_taper:
             span = length
@@ -355,7 +359,10 @@ def _automatic_anchor_length(values: dict[str, str | bool], length: float | None
             station = board_anchor_top_offset(AnchorType(anchor_type), depth)
         if span is None or station is None or station > span or small is None or small == height:
             return ""
-        # The entered big-head end is at station zero, even for a reverse taper.
+        # Normal side taper starts at the entered big-head end. Reverse tapping
+        # starts at the entered small-head end; the anchor station stays fixed.
+        if reverse:
+            height, small = small, height
         # A common front-taper pin length must fit the shortest occupied station.
         height -= (height - small) * station / span
 
@@ -561,7 +568,7 @@ def standard_taper_geometry(value: str, module_id: str) -> GeometryType:
     for geometry, taper_label in TAPER_LABELS.items():
         if label == taper_label:
             return geometry
-    raise ValueError(f"{module_id}: 大小头类型必须是正常敲或侧敲")
+    raise ValueError(f"{module_id}: 大小头类型必须是正常敲、侧敲或反敲")
 
 def _structure_type(value: str, module_id: str) -> StructureType:
     label = value.strip()

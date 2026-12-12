@@ -2105,7 +2105,8 @@ class StandardWindow(MainWindow):
                 if geometry == GeometryType.FRONT_TAPER:
                     options = {"front_left_height_mm": height, "front_right_height_mm": small}
                 else:
-                    options = {"side_length_mm": thickness, "side_left_height_mm": height, "side_right_height_mm": small}
+                    left, right = (small, height) if geometry == GeometryType.REVERSE_TAPER else (height, small)
+                    options = {"side_length_mm": thickness, "side_left_height_mm": left, "side_right_height_mm": right}
             module = ModuleParameters(
                 module_id=str(values["module_id"]) or f"第 {row + 1} 行",
                 geometry_type=geometry, front_width_mm=length,

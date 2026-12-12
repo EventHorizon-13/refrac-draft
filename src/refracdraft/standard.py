@@ -148,19 +148,20 @@ def build_standard_module(
                 side_left_height_mm=None,
                 side_right_height_mm=None,
             )
-        elif values.taper_type == GeometryType.SIDE_TAPER:
+        elif values.taper_type in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER):
+            reverse = values.taper_type == GeometryType.REVERSE_TAPER
             data.update(
-                geometry_type=GeometryType.SIDE_TAPER,
+                geometry_type=values.taper_type,
                 expansion_length_mm=expansion,
                 front_height_mm=max(big, small),
                 front_left_height_mm=None,
                 front_right_height_mm=None,
                 side_length_mm=thickness,
-                side_left_height_mm=big,
-                side_right_height_mm=small,
+                side_left_height_mm=small if reverse else big,
+                side_right_height_mm=big if reverse else small,
             )
         else:
-            raise ValueError(f"{module_id}: 大小头类型必须是正敲或侧敲")
+            raise ValueError(f"{module_id}: 大小头类型必须是正常敲、侧敲或反敲")
     module = ModuleParameters.model_validate(data)
     if values.board_face_profile is not None:
         for face, profile in profiles_by_face(values.board_face_profile).items():
@@ -277,15 +278,15 @@ def standard_module_values(
     module: ModuleParameters,
     board: BoardParameters,
 ) -> StandardModuleValues:
-    taper = module.geometry_type in (GeometryType.FRONT_TAPER, GeometryType.SIDE_TAPER)
+    taper = module.geometry_type in (GeometryType.FRONT_TAPER, GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER)
     if module.geometry_type == GeometryType.FRONT_TAPER:
         left = module.front_left_height_mm or module.front_height_mm
         right = module.front_right_height_mm or module.front_height_mm
         big, small = left, right
-    elif module.geometry_type == GeometryType.SIDE_TAPER:
+    elif module.geometry_type in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER):
         left = module.side_left_height_mm or module.front_height_mm
         right = module.side_right_height_mm or module.front_height_mm
-        big, small = left, right
+        big, small = (right, left) if module.geometry_type == GeometryType.REVERSE_TAPER else (left, right)
     else:
         big = small = None
     return StandardModuleValues(

@@ -27,7 +27,7 @@ production_quantity = 1  # 每种模块的生产数量，件
 taper_enabled = false  # 是否默认勾选大小头
 big_head_mm = 289  # 大小头模块的大头，mm
 small_head_mm = 220  # 大小头模块的小头，mm
-taper_type = "正常敲"  # 默认敲型，选「正常敲」或「侧敲」
+taper_type = "正常敲"  # 默认敲型，选「正常敲」、「侧敲」或「反敲」
 board_exists = true  # 是否默认有夹板
 board_type = "9厘"  # 容重未知时的缺省夹板型号，填 menus.board_types 中的值
 show_upper_board = false  # 是否默认单独出上夹板图
@@ -74,6 +74,7 @@ welded_m_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接 M 形�
 welded_diamond_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接菱形图上引线的文字
 front_taper = "侧敲"  # 正面大小头（侧敲）的自动备注
 side_taper = "正常敲"  # 侧面大小头（正常敲）的自动备注
+reverse_taper = "反敲"  # 反敲的自动备注
 separator = "；"  # 敲型与锚固件自动备注之间的分隔符
 by_anchor = {}  # 按锚固件名称自定义固定备注，例如 { "旁插" = "旁插安装要求", "M型" = "说明" }
 

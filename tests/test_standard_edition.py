@@ -1865,3 +1865,45 @@ def test_manufacturing_notes_are_not_warnings_and_real_diagnostics_survive():
     assert not any(remark in warning for warning in document.warnings
                    for remark in (note, board.source_note, anchor.source_note))
     assert drawing.warnings == document.warnings
+
+
+def test_reverse_taper_is_explicit_mirrored_side_and_preserves_anchor_station(tmp_path):
+    from refracdraft.standard_sheet import row_values_from_models
+    from refracdraft.drawing.model import taper_remark_labels
+
+    values = dict(DEFAULT_ROW, module_id="R1", length_mm="300", thickness_mm="230",
+                  taper_enabled=True, taper_type="反敲", big_head_mm="300", small_head_mm="220",
+                  anchor_enabled=True, anchor_type="M型", anchor_length_mm=AUTOMATIC,
+                  source_note=AUTOMATIC)
+    module, board, anchor = build_standard_row(values)
+    normal, normal_board, normal_anchor = build_standard_row(dict(values, taper_type="正常敲"))
+    assert module.geometry_type == GeometryType.REVERSE_TAPER
+    assert (module.side_left_height_mm, module.side_right_height_mm) == (220, 300)
+    assert (normal.side_left_height_mm, normal.side_right_height_mm) == (300, 220)
+    assert module.expansion_length_mm == normal.expansion_length_mm == 300
+    assert anchor.length_mm == 150
+    assert normal_anchor.length_mm > anchor.length_mm
+    assert module.source_note == "反敲"
+    assert row_values_from_models(module, board, anchor)["taper_type"] == "反敲"
+    assert row_values_from_models(module, board, anchor)["big_head_mm"] == "300"
+    project = Project(modules=[module], boards=[board], anchors=[anchor],
+                      standard_auto_fields={"R1": ["source_note", "anchor_length_mm"]})
+    for restored in (Project.model_validate_json(project.model_dump_json()), project):
+        assert restored.modules[0].geometry_type == GeometryType.REVERSE_TAPER
+        drawing = DrawingGenerator().build_module(restored, restored.modules[0])
+        assert drawing.side_view is not None
+        assert len(drawing.front_view.hidden_lines) == 2
+        assert not drawing.front_view.internal_lines
+        assert drawing.details[-1] == "8、反敲"
+        assert [m.group() for m in taper_remark_labels(drawing.details[-1])] == ["反敲"]
+        side = drawing.side_view.outline.points
+        heights = {x: max(y for a,y in side if a == x) - min(y for a,y in side if a == x)
+                   for x in {p[0] for p in side}}
+        assert heights == {0: 220, 230: 300}
+    path = tmp_path / "reverse.xlsx"
+    export_standard_excel(project, path)
+    rebuilt = import_project_xlsx(path)
+    assert rebuilt.modules[0].geometry_type == GeometryType.REVERSE_TAPER
+    assert (rebuilt.modules[0].side_left_height_mm, rebuilt.modules[0].side_right_height_mm) == (220, 300)
+    assert rebuilt.anchors[0].length_mm == anchor.length_mm
+    assert rebuilt.modules[0].source_note == "反敲"

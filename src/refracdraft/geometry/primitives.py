@@ -138,7 +138,7 @@ def module_front_outline(module: ModuleParameters) -> Polyline:
 
 
 def module_side_outline(module: ModuleParameters) -> Polyline | None:
-    if module.geometry_type != GeometryType.SIDE_TAPER:
+    if module.geometry_type not in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER):
         return None
     return trapezoid(
         module.side_length_mm or module.front_width_mm,

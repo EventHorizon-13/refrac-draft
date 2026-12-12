@@ -10,6 +10,7 @@ class GeometryType(StrEnum):
     NORMAL = "普通"
     FRONT_TAPER = "正敲"
     SIDE_TAPER = "侧敲"
+    REVERSE_TAPER = "反敲"
 
 
 class StructureType(StrEnum):
@@ -230,7 +231,7 @@ class ModuleParameters(BaseModel):
         if self.geometry_type == GeometryType.FRONT_TAPER:
             if self.front_left_height_mm is None or self.front_right_height_mm is None:
                 raise ValueError("正敲模块必须输入正面两端高度 front_left_height_mm / front_right_height_mm")
-        if self.geometry_type == GeometryType.SIDE_TAPER:
+        if self.geometry_type in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER):
             required = (self.side_length_mm, self.side_left_height_mm, self.side_right_height_mm)
             if any(v is None for v in required):
                 raise ValueError("侧敲模块必须输入侧面长度和侧面两端高度")
