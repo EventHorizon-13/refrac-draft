@@ -93,7 +93,7 @@ def test_through_cut_is_a_contour_without_depth_note(depth):
 def test_plate_depth_follows_sloping_surface_in_multiface_module():
     plate = BoardFaceFeature(type=1, a=50, b=40, cut_start=CutStart.UPPER, cut_depth_mm=35)
     front = BoardFaceFeature(face=CutFace.FRONT, type=1, a=40, b=40, mirror_x=True, cut_depth_mm=35)
-    project, profile = _project(plate, front, taper_enabled=True, taper_type="正敲", big_head_mm="200", small_head_mm="120")
+    project, profile = _project(plate, front, taper_enabled=True, taper_type="侧敲", big_head_mm="200", small_head_mm="120")
     solid = machined_module(project.modules[0], profile)
     for x in (10, 40):
         hits = solid.ray_cast((x, 20, 215), (x, 20, -1))
@@ -156,11 +156,11 @@ def test_layer_marks_follow_the_taper_and_keep_their_dxf_lengths(reference_libra
     generator = DrawingGenerator(reference_library)
     lengths = [dist(*mark.points) for mark in reference_library.stacked_front_lines(300, 300)]
     for width in (160, 300, 900):
-        for taper in ("正敲", "侧敲"):
+        for taper in ("侧敲", "正常敲"):
             project, _ = _project(length_mm=str(width), thickness_mm=str(width), taper_enabled=True,
                                   taper_type=taper, big_head_mm="300", small_head_mm="220")
             drawing = generator.build_module(project, project.modules[0])
-            view = drawing.front_view if taper == "正敲" else drawing.side_view
+            view = drawing.front_view if taper == "侧敲" else drawing.side_view
             assert len(view.layer_marks) == 4
             assert [dist(*mark.points) for mark in view.layer_marks] == pytest.approx(lengths)
             for mark in view.layer_marks:
@@ -305,7 +305,7 @@ def test_zero_leg_slanted_step_and_front_chamfer_keep_stock_and_plate_datums_dis
 
 @pytest.mark.parametrize("anchor_type", ["快插", "旁插"])
 def test_insert_anchor_symbols_share_the_distinct_color_across_views(anchor_type, reference_library, tmp_path):
-    project, _ = _project(taper_enabled=True, taper_type="侧敲", big_head_mm="300", small_head_mm="220",
+    project, _ = _project(taper_enabled=True, taper_type="正常敲", big_head_mm="300", small_head_mm="220",
                           anchor_enabled=True, anchor_type=anchor_type)
     document = DrawingGenerator(reference_library).generate(project)
     drawing = document.pages[0].modules[0].drawing
@@ -320,7 +320,7 @@ def test_insert_anchor_symbols_share_the_distinct_color_across_views(anchor_type
 def test_side_taper_pair_uses_available_space_below_views():
     rows = [build_standard_row({
         **DEFAULT_ROW, "module_id": f"M{i + 5}", "length_mm": str(length), "thickness_mm": "230",
-        "taper_enabled": True, "taper_type": "侧敲", "big_head_mm": "300", "small_head_mm": str(small),
+        "taper_enabled": True, "taper_type": "正常敲", "big_head_mm": "300", "small_head_mm": str(small),
         "anchor_enabled": True, "anchor_type": "菱形", "anchor_count": str(i + 2), "anchor_spacing_mm": "300",
     }) for i, (length, small) in enumerate(((600, 230), (900, 250)))]
     modules, boards, anchors = map(list, zip(*rows))

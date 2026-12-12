@@ -319,7 +319,7 @@ def test_standard_excel_aliases_accept_dynamic_block_terms():
 
 def test_standard_excel_generic_heads_move_to_side_for_side_taper():
     normalized = _normalize_row(
-        {"编号": "S1", "几何类型": "侧敲", "大头": 300, "小头": 200},
+        {"编号": "S1", "几何类型": "正常敲", "大头": 300, "小头": 200},
         "modules",
     )
     assert normalized["side_left_height_mm"] == 300

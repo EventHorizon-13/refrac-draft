@@ -178,7 +178,7 @@ def test_welded_diamond_depth_and_remark_are_independent_of_anchor_length(tmp_pa
     for kind, depth in (("焊接M型", 0), ("焊接菱形", 50)):
         taper, plate, hardware = build_standard_row({
             **DEFAULT_ROW, "length_mm": "600", "thickness_mm": "300",
-            "taper_enabled": True, "taper_type": "侧敲", "big_head_mm": "300", "small_head_mm": "220",
+            "taper_enabled": True, "taper_type": "正常敲", "big_head_mm": "300", "small_head_mm": "220",
             "anchor_enabled": True, "anchor_length_mm": "220", "anchor_type": kind,
             "bolt_exposure_mm": "50", "embedment_depth_mm": "50",
         })

@@ -203,6 +203,14 @@ def _normalize_row(row: dict[str, Any], group: str) -> dict[str, Any]:
             if label != AnchorType.CUSTOM and ANCHOR_TYPE_BY_LABEL.get(label) == AnchorType.CUSTOM:
                 normalized["custom_type_label"] = label
                 value = AnchorType.CUSTOM
+            elif field == "geometry_type" and key_clean != "geometry_type" and isinstance(value, str):
+                # Human-facing spreadsheet labels follow the manufacturing names;
+                # machine-readable geometry_type columns keep stable legacy IDs.
+                label = value.strip()
+                if label in ("正常敲", "正敲", "侧敲"):
+                    value = GeometryType.FRONT_TAPER if label == "侧敲" else GeometryType.SIDE_TAPER
+                else:
+                    value = _enum_value(field, value)
             else:
                 value = _enum_value(field, value)
         elif field in {"positions", "custom_opening"} and isinstance(value, str):
