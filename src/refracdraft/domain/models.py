@@ -234,7 +234,7 @@ class ModuleParameters(BaseModel):
         if self.geometry_type in (GeometryType.SIDE_TAPER, GeometryType.REVERSE_TAPER):
             required = (self.side_length_mm, self.side_left_height_mm, self.side_right_height_mm)
             if any(v is None for v in required):
-                raise ValueError("侧敲模块必须输入侧面长度和侧面两端高度")
+                raise ValueError("正常敲／反敲模块必须输入侧面长度和侧面两端高度")
         if isinstance(self.board_face_outline, BoardFaceProfile):
             for index, feature in enumerate(self.board_face_outline.features, 1):
                 _, _, max_depth = self.cut_face_dimensions(feature.face)

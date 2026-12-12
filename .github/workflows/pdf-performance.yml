@@ -28,7 +28,9 @@ jobs:
       - name: Prepare common font and rules
         run: |
           mkdir -p benchmark-input results
-          cp src/refracdraft/default_rules.toml benchmark-input/rules.toml
+          # Use identical rules supported by both schemas. Reverse taper is
+          # not part of the legacy benchmark scenarios; its default stays built in.
+          sed '/^reverse_taper =/d' src/refracdraft/default_rules.toml > benchmark-input/rules.toml
           curl -L --fail --retry 3 https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/SimplifiedChinese/SourceHanSansSC-Regular.otf -o benchmark-input/SourceHanSansSC-Regular.otf
       - name: Benchmark v0.8.14
         run: |

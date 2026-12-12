@@ -92,12 +92,14 @@ def module(module_id="M1", geometry_type=GeometryType.NORMAL, **extra):
         fields.update(front_left_height_mm=300, front_right_height_mm=220)
     if geometry_type == GeometryType.SIDE_TAPER:
         fields.update(side_length_mm=300, side_left_height_mm=300, side_right_height_mm=220)
+    if geometry_type == GeometryType.REVERSE_TAPER:
+        fields.update(side_length_mm=230, side_left_height_mm=220, side_right_height_mm=300)
     fields.update(extra)
     return ModuleParameters(**fields)
 
 
 @pytest.mark.parametrize("geometry_type", list(GeometryType))
-def test_standard_edition_accepts_three_existing_geometry_types(geometry_type):
+def test_standard_edition_accepts_all_geometry_types(geometry_type):
     ensure_standard_project(Project(modules=[module(geometry_type=geometry_type)]))
 
 
@@ -1881,8 +1883,11 @@ def test_reverse_taper_is_explicit_mirrored_side_and_preserves_anchor_station(tm
     assert (module.side_left_height_mm, module.side_right_height_mm) == (220, 300)
     assert (normal.side_left_height_mm, normal.side_right_height_mm) == (300, 220)
     assert module.expansion_length_mm == normal.expansion_length_mm == 300
-    assert anchor.length_mm == 150
-    assert normal_anchor.length_mm > anchor.length_mm
+    # M anchor station is 35.439 mm from the left, with 50 mm allowance.
+    # Reverse: 220 + 80*35.439/230 - 50 = 182.326 mm -> 180.
+    # Normal: 300 - 80*35.439/230 - 50 = 237.674 mm -> 220.
+    assert anchor.length_mm == 180
+    assert normal_anchor.length_mm == 220
     assert module.source_note == "反敲"
     assert row_values_from_models(module, board, anchor)["taper_type"] == "反敲"
     assert row_values_from_models(module, board, anchor)["big_head_mm"] == "300"
