@@ -171,7 +171,13 @@ def _add_board_projection(view: ViewDrawing, board: Polyline) -> ViewDrawing:
         for bottom, top in zip(intersections, intersections[1:]):
             if top - bottom > 1e-6 and point_in_outline(view.outline, (x, (bottom + top) / 2)):
                 lines.append(Polyline(((x, bottom), (x, top)), closed=False))
-    return replace(view, internal_lines=view.internal_lines + tuple(visible), hidden_lines=tuple(hidden))
+    # Board-cut projections supplement the existing taper contours; they
+    # must not replace the hidden edges of a reverse-taper module.
+    visible_lines = tuple(dict.fromkeys((*view.internal_lines, *visible)))
+    visible_set = set(visible_lines)
+    hidden_lines = tuple(line for line in dict.fromkeys((*view.hidden_lines, *hidden))
+                         if line not in visible_set)
+    return replace(view, internal_lines=visible_lines, hidden_lines=hidden_lines)
 
 
 def _project_profile_cuts(view: ViewDrawing, width: float, height: float, profile: BoardFaceProfile,

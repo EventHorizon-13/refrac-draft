@@ -334,3 +334,40 @@ def test_side_taper_pair_uses_available_space_below_views():
         assert placement.detail_y + DETAIL_VIEW_CLEARANCE_MM <= (
             placement.board_y + view_bounds(placed.drawing.board_view)[1]
         ) + 1e-6
+
+
+@pytest.mark.parametrize("taper", ["正常敲", "反敲"])
+@pytest.mark.parametrize("depth", [None, 80])
+def test_taper_projection_keeps_small_head_lines_with_board_notch(taper, depth, reference_library, tmp_path):
+    cut = BoardFaceFeature(type=1, a=120, b=46, cut_depth_mm=depth)
+    project, _ = _project(cut, length_mm="300", thickness_mm="230",
+                          taper_enabled=True, taper_type=taper,
+                          big_head_mm="289", small_head_mm="220", anchor_enabled=False)
+    generator = DrawingGenerator(reference_library)
+    document = generator.generate(project)
+    drawing = document.pages[0].modules[0].drawing
+    assert drawing.side_view is not None
+    front = drawing.front_view
+    correct = front.hidden_lines if taper == "反敲" else front.internal_lines
+    wrong = front.internal_lines if taper == "反敲" else front.hidden_lines
+    for y in (34.5, 254.5):
+        assert any(not line.closed and
+                   set(line.points) == {(0.0, y), (300.0, y)}
+                   for line in correct)
+        assert not any(not line.closed and
+                       set(line.points) == {(0.0, y), (300.0, y)}
+                       for line in wrong)
+    assert len(front.layer_marks) == len(drawing.side_view.layer_marks) == 4
+    if depth is None:
+        assert any(line.points[0][0] == line.points[-1][0]
+                   for line in front.internal_lines + front.hidden_lines)
+        assert any(line.points[0][0] == line.points[-1][0]
+                   for line in drawing.side_view.internal_lines + drawing.side_view.hidden_lines)
+    if taper == "反敲":
+        modelspace = ezdxf.readfile(export_dxf(document, tmp_path / "reverse.dxf")).modelspace()
+        horizontals = []
+        for entity in modelspace.query('LWPOLYLINE[layer=="HIDDEN"]'):
+            points = list(entity.get_points("xy"))
+            if len(points) == 2 and points[0][1] == pytest.approx(points[1][1]):
+                horizontals.append(abs(points[0][0] - points[1][0]))
+        assert sum(length == pytest.approx(300) for length in horizontals) >= 2
