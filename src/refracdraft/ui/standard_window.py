@@ -2722,16 +2722,14 @@ class StandardWindow(MainWindow):
         return choice == QMessageBox.StandardButton.Discard or (
             choice == QMessageBox.StandardButton.Save and self.save_json())
 
-    def _recent_paths(self, key: str = "projects/recent"):
-        value = self._settings.value(key, [], type=list)
+    def _recent_paths(self):
+        value = self._settings.value("projects/recent", [], type=list)
         return [str(path) for path in value if path]
 
-    def _remember_project(self, path, *, saved: bool = False):
+    def _remember_project(self, path):
         path = str(Path(path).resolve())
-        keys = ("projects/recent", "projects/recent_saved") if saved else ("projects/recent",)
-        for key in keys:
-            others = [p for p in self._recent_paths(key) if Path(p) != Path(path)]
-            self._settings.setValue(key, [path, *others][:10])
+        others = [p for p in self._recent_paths() if Path(p) != Path(path)]
+        self._settings.setValue("projects/recent", [path, *others][:10])
 
     def _clear_recent_projects(self):
         self._settings.remove("projects/recent")
@@ -2739,22 +2737,18 @@ class StandardWindow(MainWindow):
 
     def _refresh_recent_menu(self):
         self.recent_menu.clear()
-        saved = self._recent_paths("projects/recent_saved")
-        saved_set = {Path(path) for path in saved}
-        others = [path for path in self._recent_paths() if Path(path) not in saved_set]
-        for title, paths, empty in (("最近保存", saved, "暂无最近保存的项目"),
-                                    ("最近打开", others, "暂无其他最近项目")):
-            self.recent_menu.addSection(title)
-            if not paths:
-                self.recent_menu.addAction(empty).setEnabled(False)
-            for path in paths:
-                item = self.recent_menu.addAction(Path(path).name.replace("&", "&&"))
-                item.setToolTip(path)
-                item.setEnabled(Path(path).is_file())
-                item.triggered.connect(lambda _checked=False, p=path: self._open_recent_project(p))
+        self.recent_menu.addSection("最近")
+        paths = self._recent_paths()
+        if not paths:
+            self.recent_menu.addAction("暂无最近项目").setEnabled(False)
+        for path in paths:
+            item = self.recent_menu.addAction(Path(path).name.replace("&", "&&"))
+            item.setToolTip(path)
+            item.setEnabled(Path(path).is_file())
+            item.triggered.connect(lambda _checked=False, p=path: self._open_recent_project(p))
         self.recent_menu.addSeparator()
         clear = self.recent_menu.addAction("清空最近记录", self._clear_recent_projects)
-        clear.setEnabled(bool(saved or others))
+        clear.setEnabled(bool(paths))
 
     def _open_recent_project(self, path):
         try:
@@ -2778,7 +2772,7 @@ class StandardWindow(MainWindow):
         if super().save_json():
             self._saved_snapshot = self._project_snapshot()
             self._clear_recovery()
-            self._remember_project(self._project_save_path(), saved=True)
+            self._remember_project(self._project_save_path())
             self._append_log("项目 JSON 已保存")
             return True
         return False
@@ -3188,7 +3182,7 @@ class StandardWindow(MainWindow):
                 rollback.pop_all()
         self._saved_snapshot = self._project_snapshot()
         self._clear_recovery()
-        self._remember_project(path.with_suffix(".json"), saved=True)
+        self._remember_project(path.with_suffix(".json"))
 
     def _offer_open_export(self, path: Path, *, directory: bool = False) -> None:
         """Offer to open the actual exported file or its working directory."""
@@ -3318,7 +3312,7 @@ class StandardWindow(MainWindow):
             _run_background(progress, work)
             self._saved_snapshot = self._project_snapshot()
             self._clear_recovery()
-            self._remember_project(project_output_paths(path)["json"], saved=True)
+            self._remember_project(project_output_paths(path)["json"])
             progress.finish("完整项目已导出")
             self.statusBar().showMessage(f"完整项目已导出到：{path.parent}")
             self._append_log(f"完整项目已导出到：{path.parent}")

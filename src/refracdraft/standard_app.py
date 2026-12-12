@@ -96,24 +96,24 @@ def _smoke_test_module_order_and_recent(window) -> None:
             first, second, opened = (path / name for name in ("first.json", "second.json", "opened.json"))
             for file in (first, second, opened):
                 file.touch()
-            window._remember_project(first, saved=True)
-            window._remember_project(second, saved=True)
-            window._remember_project(first, saved=True)
+            window._remember_project(first)
+            window._remember_project(second)
+            window._remember_project(first)
             window._remember_project(opened)
             window._settings.sync()
             window._settings = QSettings(str(path / "settings.ini"), QSettings.Format.IniFormat)
-            if window._recent_paths("projects/recent_saved") != [str(first.resolve()), str(second.resolve())]:
-                raise ValueError("最近保存未按时间排序、去重或持久化")
+            if window._recent_paths() != [str(opened.resolve()), str(first.resolve()), str(second.resolve())]:
+                raise ValueError("最近项目未按操作时间排序、去重或持久化")
             window._refresh_recent_menu()
             labels = [action.text() for action in window.recent_menu.actions()]
-            if labels.count("first.json") != 1 or not {"最近保存", "最近打开", "second.json", "opened.json"} <= set(labels):
-                raise ValueError("打开菜单缺少最近保存记录")
+            if labels.count("first.json") != 1 or not {"最近", "second.json", "opened.json"} <= set(labels) or {"最近保存", "最近打开"} & set(labels):
+                raise ValueError("打开菜单没有合并最近项目")
             first.unlink()
             window._refresh_recent_menu()
             if next(action for action in window.recent_menu.actions() if action.text() == "first.json").isEnabled():
                 raise ValueError("已不存在的最近文件仍可打开")
             window._clear_recent_projects()
-            if window._recent_paths() or window._recent_paths("projects/recent_saved"):
+            if window._recent_paths():
                 raise ValueError("最近记录未清空")
     finally:
         window._settings = settings
