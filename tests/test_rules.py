@@ -126,7 +126,7 @@ legacy = _normalize_row({'锚固件类型': '测试锚固'}, 'anchors')
 assert legacy == {'anchor_type': AnchorType.CUSTOM, 'custom_type_label': '测试锚固'}
 values = dict(DEFAULT_ROW, length_mm='450', density_kg_m3='200', board_material=AUTOMATIC,
               hose_spec=AUTOMATIC, anchor_length_mm=AUTOMATIC, anchor_enabled=True,
-              taper_enabled=True, taper_type='侧敲', big_head_mm='310', small_head_mm='280',
+              taper_enabled=True, taper_type='正常敲', big_head_mm='310', small_head_mm='280',
               anchor_position_mm='70', anchor_count='2', anchor_spacing_mm='120')
 _, board, anchor = build_standard_row(values)
 assert board.material == '10厘夹板' and anchor.hose_spec == '40胶管' and anchor.length_mm == 245

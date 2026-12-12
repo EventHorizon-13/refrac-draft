@@ -70,7 +70,7 @@ def _smoke_test_welded_output(window) -> None:
     short = build_standard_row(
         {**common, "module_id": "W1", "length_mm": "600", "anchor_type": "焊接M型", "bolt_exposure_mm": "50",
          "show_upper_board": True, "show_lower_board": True,
-         "taper_enabled": True, "taper_type": "侧敲", "big_head_mm": "300", "small_head_mm": "220"},
+         "taper_enabled": True, "taper_type": "正常敲", "big_head_mm": "300", "small_head_mm": "220"},
         board_face_profile=BoardFaceProfile(features=[
             BoardFaceFeature(type=1, a=80, b=60, cut_depth_mm=75, cut_start="上夹板"),
         ]),
@@ -1030,7 +1030,7 @@ def main() -> None:
             if (
                 not window._cell_bool(row, "taper_enabled")
                 or window._cell_text(row, "big_head_mm") != "289"
-                or window._cell_text(row, "taper_type") != "正常敲"
+                or window._cell_text(row, "taper_type") != "侧敲"
             ):
                 raise ValueError("大小头参数未按 B2 示例载入")
             if not window._cell_bool(row, "anchor_enabled"):
@@ -1097,8 +1097,8 @@ def main() -> None:
                 raise ValueError("单行参数未正确映射到模块尺寸")
             if module.front_left_height_mm != 289 or module.front_right_height_mm != 220:
                 raise ValueError("大小头尺寸映射错误")
-            if module.source_note != "正常敲":
-                raise ValueError("缺少正常敲自动备注")
+            if module.source_note != "侧敲":
+                raise ValueError("缺少侧敲自动备注")
             if module.material != "1430材质" or module.production_quantity != 26:
                 raise ValueError("模块材质或数量映射错误")
             if roundtrip.boards[0].material != "9厘夹板":

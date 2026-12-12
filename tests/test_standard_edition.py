@@ -205,7 +205,7 @@ def test_standard_taper_preserves_reverse_heads_through_json_excel_and_drawing(t
 
 def test_reverse_front_taper_automatic_pin_uses_shortest_anchor_station():
     values = dict(DEFAULT_ROW, length_mm="600", thickness_mm="230",
-                  taper_enabled=True, taper_type="正常敲", big_head_mm="200", small_head_mm="320",
+                  taper_enabled=True, taper_type="侧敲", big_head_mm="200", small_head_mm="320",
                   anchor_enabled=True, anchor_type="M型", anchor_position_mm="60",
                   anchor_spacing_mm="300", anchor_count="2", anchor_length_mm=AUTOMATIC)
     # At x=60 the local height is 212 mm, so the 50 mm allowance limits the pin to 150 mm.
@@ -216,7 +216,7 @@ def test_reverse_front_taper_automatic_pin_uses_shortest_anchor_station():
 
 def test_reverse_side_taper_automatic_pin_uses_actual_embedment_station():
     values = dict(DEFAULT_ROW, length_mm="600", thickness_mm="240",
-                  taper_enabled=True, taper_type="侧敲", big_head_mm="200", small_head_mm="320",
+                  taper_enabled=True, taper_type="正常敲", big_head_mm="200", small_head_mm="320",
                   anchor_enabled=True, anchor_type="菱形", embedment_depth_mm="100",
                   anchor_position_mm="60", anchor_spacing_mm="300", anchor_count="2", anchor_length_mm=AUTOMATIC)
     # Local height at station 100 is 250; allowance leaves 200.
@@ -329,9 +329,9 @@ def test_standard_excel_generic_heads_move_to_side_for_side_taper():
 
 
 @pytest.mark.parametrize(("label", "expected_type", "has_side_view"), [
-    ("侧敲", GeometryType.SIDE_TAPER, True),
-    ("正敲", GeometryType.FRONT_TAPER, False),
-    ("正常敲", GeometryType.FRONT_TAPER, False),
+    ("侧敲", GeometryType.FRONT_TAPER, False),
+    ("正敲", GeometryType.SIDE_TAPER, True),
+    ("正常敲", GeometryType.SIDE_TAPER, True),
 ])
 def test_standard_taper_labels_generate_the_correct_views(label, expected_type, has_side_view):
     module, board, anchor = build_standard_row({
@@ -341,7 +341,7 @@ def test_standard_taper_labels_generate_the_correct_views(label, expected_type, 
     project = Project(modules=[module], boards=[board], anchors=[anchor])
     view = DrawingGenerator().generate(project).pages[0].modules[0].drawing
     assert (view.side_view is not None) == has_side_view
-    assert view.details[-1] == ("8、侧敲" if has_side_view else "8、正常敲")
+    assert view.details[-1] == ("8、正常敲" if has_side_view else "8、侧敲")
     legacy = module.model_dump(mode="json")
     legacy["geometry_type"] = "正敲" if has_side_view else "侧敲"
     assert ModuleParameters.model_validate(legacy).geometry_type == expected_type
@@ -1006,11 +1006,11 @@ def test_measured_details_pack_the_450mm_pair_without_compressing_text(tmp_path)
 
 @pytest.mark.parametrize(
     ("anchor_type", "taper", "height", "expected"),
-    [("M型", "正常敲", 320, 180), ("M型", "侧敲", 310, 240), ("M型", "", 350, 240),
+    [("M型", "侧敲", 320, 180), ("M型", "正常敲", 310, 240), ("M型", "", 350, 240),
      ("M型", "", 270, 220), ("M型", "", 269.99, 200), ("菱形", "", 280, 230), ("菱形", "", 279.99, 200),
      ("菱形", "", 170, 120), ("菱形", "", 169.99, None),
-     ("菱形", "正常敲", 320, 180), ("菱形", "侧敲", 310, 230),
-     ("旁插", "正敲", 320, 180), ("快插", "", 460, 410), ("快插", "", 400, 350)],
+     ("菱形", "侧敲", 320, 180), ("菱形", "正常敲", 310, 230),
+     ("旁插", "侧敲", 320, 180), ("快插", "", 460, 410), ("快插", "", 400, 350)],
 )
 def test_standard_automatic_anchor_lengths_use_installation_height(anchor_type, taper, height, expected):
     values = dict(DEFAULT_ROW, length_mm="600", expansion_length_mm=str(height), taper_enabled=bool(taper),
@@ -1094,7 +1094,7 @@ def test_standard_preserves_unequal_horizontal_spacing_from_explicit_coordinates
 
 
 def test_standard_taper_pin_length_tracks_segmented_spacing():
-    values = dict(DEFAULT_ROW, length_mm="1450", taper_enabled=True, taper_type="正常敲",
+    values = dict(DEFAULT_ROW, length_mm="1450", taper_enabled=True, taper_type="侧敲",
                   big_head_mm="400", small_head_mm="220", anchor_enabled=True,
                   anchor_position_mm="100", anchor_count="4", anchor_length_mm=AUTOMATIC)
     assert build_standard_row(dict(values, anchor_spacing_mm="300"))[2].length_mm == 220
@@ -1102,16 +1102,16 @@ def test_standard_taper_pin_length_tracks_segmented_spacing():
 
 
 def test_standard_taper_pin_length_tracks_equal_positions_and_embedment():
-    values = dict(DEFAULT_ROW, length_mm="600", taper_enabled=True, taper_type="正常敲",
+    values = dict(DEFAULT_ROW, length_mm="600", taper_enabled=True, taper_type="侧敲",
                   big_head_mm="320", small_head_mm="190", anchor_enabled=True, anchor_length_mm=AUTOMATIC,
                   anchor_position_mm=EQUAL_SEGMENTS, anchor_count="3")
     assert build_standard_row(values)[2].length_mm == 150
     values["anchor_count"] = "1"
     assert build_standard_row(values)[2].length_mm == 200
-    values.update(taper_type="侧敲", anchor_type="菱形", big_head_mm="310", embedment_depth_mm="100")
+    values.update(taper_type="正常敲", anchor_type="菱形", big_head_mm="310", embedment_depth_mm="100")
     assert build_standard_row(values)[2].length_mm == 200
     values.update(anchor_type="焊接菱形", bolt_exposure_mm="50")
-    assert build_standard_row(values)[0].source_note == "侧敲；螺栓长度150mm，外露50mm"
+    assert build_standard_row(values)[0].source_note == "正常敲；螺栓长度150mm，外露50mm"
 
 
 def test_tall_1120_style_pair_keeps_details_clear(tmp_path):
@@ -1120,7 +1120,7 @@ def test_tall_1120_style_pair_keeps_details_clear(tmp_path):
     ]})
     rows = [build_standard_row(
         dict(DEFAULT_ROW, module_id=f"M{index}", length_mm="300", thickness_mm="550",
-             taper_enabled=True, taper_type="正敲", big_head_mm="289", small_head_mm="220",
+             taper_enabled=True, taper_type="侧敲", big_head_mm="289", small_head_mm="220",
              anchor_enabled=True, anchor_type="旁插", anchor_position_mm="150"),
         board_face_profile=profile,
     ) for index in (1, 2)]
@@ -1657,7 +1657,7 @@ def test_pdf_render_skips_layers_with_plot_disabled():
 
 def test_versioned_excel_preserves_taper_geometry_across_label_correction(tmp_path):
     module, board, anchor = build_standard_row({
-        **DEFAULT_ROW, "taper_enabled": True, "taper_type": "侧敲",
+        **DEFAULT_ROW, "taper_enabled": True, "taper_type": "正常敲",
     })
     project = Project(modules=[module], boards=[board], anchors=[anchor])
     path = tmp_path / "tap.xlsx"
@@ -1667,8 +1667,13 @@ def test_versioned_excel_preserves_taper_geometry_across_label_correction(tmp_pa
     workbook = load_workbook(path)
     sheet = workbook["标准版"]
     taper_col = [cell.value for cell in sheet[1]].index("类型") + 1
-    sheet.cell(2, taper_col).value = "正敲"
     settings = workbook["联动设置"]
+    sheet.cell(2, taper_col).value = "侧敲"
+    settings.cell(2, settings.max_column).value = 2
+    workbook.save(path)
+    assert import_project_xlsx(path).modules[0].geometry_type == GeometryType.SIDE_TAPER
+
+    sheet.cell(2, taper_col).value = "正敲"
     settings.delete_cols(settings.max_column)
     workbook.save(path)
     assert import_project_xlsx(path).modules[0].geometry_type == GeometryType.SIDE_TAPER

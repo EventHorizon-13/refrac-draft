@@ -246,7 +246,7 @@ def _profiles(ws) -> dict[str, BoardFaceProfile]:
 def _import_standard_sheet(
     ws, headers: list[str], profiles: dict[str, BoardFaceProfile],
     fallbacks: dict[str, dict[str, str | bool]] | None, legacy_notes: bool,
-    legacy_taper_labels: bool = False,
+    taper_label_versions: dict[str, int] | None = None,
 ) -> Project:
     aliases = {"模块编号": "编号", "上夹板": "上板图", "下夹板": "下板图"}
     columns = {aliases.get(label, label): index for index, label in enumerate(headers)}
@@ -290,8 +290,15 @@ def _import_standard_sheet(
                     cleared.add(spec.key)
                     text = ""
                 values[spec.key] = text
-        if legacy_taper_labels and values["taper_enabled"]:
-            values["taper_type"] = {"正敲": "侧敲", "侧敲": "正敲"}.get(values["taper_type"], values["taper_type"])
+        version = (taper_label_versions or {}).get(str(values["module_id"]))
+        if values["taper_enabled"] and version is not None and "taper_type" in supplied:
+            if version < 2:
+                # Version 1 used the same physical directions as version 3.
+                values["taper_type"] = {"正敲": "正常敲"}.get(values["taper_type"], values["taper_type"])
+            elif version == 2:
+                # Preserve the physical geometry of previously exported files.
+                values["taper_type"] = {"正敲": "侧敲", "正常敲": "侧敲",
+                                        "侧敲": "正常敲"}.get(values["taper_type"], values["taper_type"])
         fallback = values.copy() if fallbacks is None else fallbacks.get(values["module_id"], {})
         if fallbacks is None:
             values.update(dict.fromkeys(
@@ -380,19 +387,25 @@ def import_project_xlsx(path: str | Path) -> Project:
                 profiles = _profiles(wb[PROFILE_SHEET]) if PROFILE_SHEET in wb.sheetnames else {}
                 fallbacks = None
                 legacy_notes = True
-                legacy_taper_labels = False
+                taper_label_versions = {}
                 if AUTOMATIC_SHEET in wb.sheetnames:
                     automatic_sheet = wb[AUTOMATIC_SHEET]
                     settings_headers = next(automatic_sheet.iter_rows(max_row=1, values_only=True), ())
                     legacy_notes = "standard_link_version" not in settings_headers
-                    legacy_taper_labels = "taper_label_version" not in settings_headers
-                    fallbacks = {
-                        str(row[0]): {key: str(value) for key, value in zip(AUTOMATIC_FALLBACK_KEYS, row[1:])
-                                      if value is not None}
-                        for row in automatic_sheet.iter_rows(min_row=2, values_only=True) if row and row[0] is not None
-                    }
+                    version_index = (settings_headers.index("taper_label_version")
+                                     if "taper_label_version" in settings_headers else None)
+                    fallbacks = {}
+                    for row in automatic_sheet.iter_rows(min_row=2, values_only=True):
+                        if not row or row[0] is None:
+                            continue
+                        module_id = str(row[0])
+                        fallbacks[module_id] = {key: str(value) for key, value in zip(AUTOMATIC_FALLBACK_KEYS, row[1:])
+                                                if value is not None}
+                        taper_label_versions[module_id] = (int(row[version_index])
+                            if version_index is not None and version_index < len(row)
+                            and row[version_index] is not None else 1)
                 try:
-                    return _import_standard_sheet(ws, headers, profiles, fallbacks, legacy_notes, legacy_taper_labels)
+                    return _import_standard_sheet(ws, headers, profiles, fallbacks, legacy_notes, taper_label_versions)
                 except _NoStandardRows as exc:
                     if _has_body_formulas(path, ws.title):
                         raise ValueError(

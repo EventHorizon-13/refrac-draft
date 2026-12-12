@@ -59,8 +59,8 @@ pin_allowance_mm = 50  # M 形、菱形的自动选长上限等于安装处膨�
 insert_allowance_mm = 50  # 旁插、快插的自动计算长度等于安装处膨胀长度减此值，mm
 insert_standard_length_below_mm = 250  # 旁插、快插算出的长度低于此值时，优先取可用的 M 形常用规格，mm
 insert_note = "木板开口60*110 插针隔1层毯子插"  # 旁插、快插共用的默认自动备注
-other_front_allowance_mm = 60  # 焊接 M 形和其他类型在正常敲时按膨胀长度减此值算自动长度，mm
-other_min_allowance_mm = 50  # 焊接 M 形和其他类型在普通／侧敲时查规格的最小预留量，mm
+other_front_allowance_mm = 60  # 焊接 M 形和其他类型在侧敲时按安装处膨胀长度减此值算自动长度，mm
+other_min_allowance_mm = 50  # 焊接 M 形和其他类型在普通／正常敲时查规格的最小预留量，mm
 other_max_allowance_mm = 60  # 同上，查规格的最大预留量，mm
 other_default_allowance_mm = 55  # 同上，没有匹配规格时按膨胀长度减此值算长度，mm
 
@@ -72,8 +72,8 @@ welded_m = "螺栓长度{bolt_length_mm:g}mm，外露{exposure_mm:g}mm"  # 焊�
 welded_diamond = "螺栓长度{bolt_length_mm:g}mm，外露{exposure_mm:g}mm"  # 焊接菱形在「备注」选「自动」时生成的内容
 welded_m_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接 M 形图上引线的文字
 welded_diamond_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接菱形图上引线的文字
-front_taper = "正常敲"  # 正常敲在自动备注里显示的文字
-side_taper = "侧敲"  # 侧敲在自动备注里显示的文字
+front_taper = "侧敲"  # 正面大小头（侧敲）的自动备注
+side_taper = "正常敲"  # 侧面大小头（正常敲）的自动备注
 separator = "；"  # 敲型与锚固件自动备注之间的分隔符
 by_anchor = {}  # 按锚固件名称自定义固定备注，例如 { "旁插" = "旁插安装要求", "M型" = "说明" }
 

@@ -34,8 +34,9 @@ HOSE_SPECS = _MENUS.hose_specs
 AUTOMATIC = "自动"
 EQUAL_SEGMENTS = LayoutMode.EQUAL_SEGMENTS.value
 STANDARD_LINK_VERSION = 2
-TAPER_LABEL_VERSION = 2
-TAPER_LABELS = {GeometryType.FRONT_TAPER: "正常敲", GeometryType.SIDE_TAPER: "侧敲"}
+TAPER_LABEL_VERSION = 3
+# Keep serialized geometry IDs stable; these are the manufacturing labels.
+TAPER_LABELS = {GeometryType.SIDE_TAPER: "正常敲", GeometryType.FRONT_TAPER: "侧敲"}
 AUTOMATIC_FIELDS = ("structure_type", "board_material", "anchor_material", "hose_spec", "anchor_length_mm", "source_note")
 DEFAULT_AUTOMATIC_FIELDS = _DEFAULTS.automatic_fields
 EMPTY_SELECTS_AUTOMATIC = ("structure_type", "board_material", "hose_spec")
@@ -319,7 +320,18 @@ def _anchor_station_bounds(values: dict[str, str | bool], length: float) -> tupl
 
 
 def standard_taper_label(value: str) -> str:
-    return TAPER_LABELS[GeometryType.FRONT_TAPER] if value == GeometryType.FRONT_TAPER else value
+    if isinstance(value, GeometryType):
+        return TAPER_LABELS.get(value, value.value)
+    return "正常敲" if value == "正敲" else value
+
+
+def _taper_remark(value: str) -> str:
+    label = standard_taper_label(value)
+    configured = (_REMARKS.front_taper if label == TAPER_LABELS[GeometryType.FRONT_TAPER]
+                  else _REMARKS.side_taper)
+    # Existing portable rules.toml files may contain the old stock labels.
+    # Correct those defaults without replacing user-defined custom remarks.
+    return label if configured in ("正敲", "正常敲", "侧敲") else configured
 
 
 def _automatic_anchor_length(values: dict[str, str | bool], length: float | None) -> str:
@@ -329,8 +341,9 @@ def _automatic_anchor_length(values: dict[str, str | bool], length: float | None
         return ""
     anchor_type = str(values["anchor_type"]).strip()
     pin_length = anchor_type in (AnchorType.M_SHAPE, AnchorType.DIAMOND)
-    front_taper = tapered and standard_taper_label(str(values["taper_type"])) == TAPER_LABELS[GeometryType.FRONT_TAPER]
-    if front_taper or (tapered and pin_length and values["taper_type"] == GeometryType.SIDE_TAPER):
+    label = standard_taper_label(values["taper_type"])
+    front_taper = tapered and label == TAPER_LABELS[GeometryType.FRONT_TAPER]
+    if front_taper or (tapered and pin_length and label == TAPER_LABELS[GeometryType.SIDE_TAPER]):
         small = _input_number(values["small_head_mm"])
         if front_taper:
             span = length
@@ -395,7 +408,7 @@ def resolve_automatic_values(
         ),
         "hose_spec": _AUTOMATIC.hose_by_thread.get(thread, defaults["hose_spec"]),
         "source_note": _REMARKS.separator.join(filter(None, (
-            (_REMARKS.side_taper if values["taper_type"] == GeometryType.SIDE_TAPER else _REMARKS.front_taper)
+            _taper_remark(values["taper_type"])
             if values["taper_enabled"] else "",
             _anchor_remark(values),
         ))),
@@ -517,7 +530,7 @@ def build_standard_row(
             if tapered
             else None
         ),
-        taper_type=standard_taper_geometry(str(values["taper_type"]), module_id) if tapered else GeometryType.FRONT_TAPER,
+        taper_type=standard_taper_geometry(values["taper_type"], module_id) if tapered else GeometryType.FRONT_TAPER,
         board_exists=bool(values["board_exists"]),
         material=str(values["material"]),
         production_quantity=_integer(str(values["production_quantity"]), "模块数量", module_id),
