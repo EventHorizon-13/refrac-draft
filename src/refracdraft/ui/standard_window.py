@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QDesktopServices,
     QDoubleValidator,
     QFont,
+    QFontDatabase,
     QIcon,
     QInputMethodEvent,
     QIntValidator,
@@ -306,13 +307,22 @@ class ErrorLogHighlighter(QSyntaxHighlighter):
         super().__init__(document)
         self.error_color = QColor("#9E2D21")
         self.warning_color = QColor("#8A5A00")
+        self.timestamp_family = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
 
     def highlightBlock(self, text: str) -> None:
+        fmt = QTextCharFormat()
         match = re.match(r"^\[\d{2}:\d{2}:\d{2}\] \[(错误|警告)\] ", text)
         if match:
-            fmt = QTextCharFormat()
             fmt.setForeground(self.error_color if match.group(1) == "错误" else self.warning_color)
             self.setFormat(0, len(text), fmt)
+        timestamp = re.match(r"^\[\d{2}:\d{2}:\d{2}\] ", text)
+        if timestamp:
+            # Preserve the theme's size and severity color; only the timestamp
+            # and its following space need fixed-width Latin glyphs.
+            stamp_format = QTextCharFormat(fmt)
+            stamp_format.setFontFamilies([self.timestamp_family])
+            stamp_format.setFontFixedPitch(True)
+            self.setFormat(0, timestamp.end(), stamp_format)
 
 
 class OptionalNumberValidator(QDoubleValidator):

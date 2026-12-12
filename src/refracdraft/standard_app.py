@@ -44,6 +44,35 @@ def _check_command_toolbar(window) -> dict:
             "content_centers": centers, "separator_centers": separator_centers}
 
 
+def _smoke_test_log_timestamp_alignment(window) -> None:
+    from PySide6.QtGui import QFontMetricsF
+    from PySide6.QtWidgets import QPlainTextEdit
+    from refracdraft.ui.standard_window import ErrorLogHighlighter
+
+    log = QPlainTextEdit()
+    log.setFont(window.task_log.font())
+    highlighter = ErrorLogHighlighter(log.document())
+    stamps = ("[11:11:11] ", "[11:18:09] ", "[22:44:58] ")
+    log.setPlainText("\n".join(stamp + message for stamp, message in zip(
+        stamps, ("普通日志", "[警告] 测试", "[错误] 测试"))))
+    highlighter.rehighlight()
+    widths = []
+    for i, stamp in enumerate(stamps):
+        block = log.document().findBlockByNumber(i)
+        ranges = block.layout().formats()
+        fmt = next((r.format for r in ranges if r.start == 0 and r.length == len(stamp)), None)
+        if fmt is None or not fmt.fontFixedPitch():
+            raise ValueError("日志时间戳未应用等宽字体")
+        font = fmt.font().resolve(log.document().defaultFont())
+        widths.append(QFontMetricsF(font).horizontalAdvance(stamp))
+        if i and fmt.foreground().color() != (highlighter.warning_color if i == 1 else highlighter.error_color):
+            raise ValueError("等宽时间戳丢失警告或错误颜色")
+        if any(r.start >= len(stamp) and r.format.fontFixedPitch() for r in ranges):
+            raise ValueError("日志正文被强制使用等宽字体")
+    if max(widths) - min(widths) > 0.1:
+        raise ValueError(f"日志时间戳宽度不一致：{widths}")
+
+
 def _smoke_test_module_order_and_recent(window) -> None:
     from dataclasses import replace
     from pathlib import Path
@@ -801,6 +830,7 @@ def main() -> None:
             window._append_log("测试错误", error=True)
             if "[错误] 测试错误" not in window.task_log.toPlainText():
                 raise ValueError("运行日志未记录错误")
+            _smoke_test_log_timestamp_alignment(window)
             window.activateWindow()
             app.processEvents()
             if any(action.text() in ("预览", "生成预览") for action in window.main_toolbar.actions()):
