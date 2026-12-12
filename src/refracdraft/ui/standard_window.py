@@ -604,6 +604,7 @@ class ParameterTable(QTableWidget):
 
     changed = Signal()
     rowsRequired = Signal(int)
+    moveModulesRequested = Signal(int)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(0, PROFILE_COLUMN + 1, parent)
@@ -894,6 +895,13 @@ class ParameterTable(QTableWidget):
         key = event.key()
         modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
         choices = self._preset_list
+        if (key in (Qt.Key.Key_Up, Qt.Key.Key_Down)
+                and modifiers == (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+                and self.state() != QAbstractItemView.State.EditingState):
+            choices.hide()
+            self.moveModulesRequested.emit(-1 if key == Qt.Key.Key_Up else 1)
+            event.accept()
+            return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             item = self.currentItem()
             if (modifiers == Qt.KeyboardModifier.ControlModifier and item is not None
@@ -1273,6 +1281,7 @@ class StandardWindow(MainWindow):
         table.customContextMenuRequested.connect(self._module_context_menu)
         table.changed.connect(self._table_bulk_changed)
         table.rowsRequired.connect(self._ensure_row_count)
+        table.moveModulesRequested.connect(self._move_selected_modules)
         parameter_layout.addWidget(table)
 
         preview_panel = self.preview_panel = QWidget()
@@ -2208,9 +2217,52 @@ class StandardWindow(MainWindow):
         menu.addAction("上方插入模块", lambda: self._insert_module_rows([rows[0]], rows[0]))
         menu.addAction("下方插入模块", lambda: self._insert_module_rows([rows[-1]], rows[-1] + 1))
         menu.addSeparator()
+        up = menu.addAction("上移模块\tCtrl+Shift+↑", lambda: self._move_module_rows(rows, -1))
+        down = menu.addAction("下移模块\tCtrl+Shift+↓", lambda: self._move_module_rows(rows, 1))
+        up.setEnabled(rows[0] > 0)
+        down.setEnabled(rows[-1] < table.rowCount() - 1)
+        menu.addSeparator()
         menu.addAction("删除模块", self._remove_selected_module)
         menu.exec(table.viewport().mapToGlobal(position))
         menu.deleteLater()
+
+    def _move_selected_modules(self, step: int) -> None:
+        self._move_module_rows(self._selected_module_rows(), step)
+
+    def _move_module_rows(self, sources, step: int) -> None:
+        table = self.parameter_table
+        selected = sorted({row for row in sources if 0 <= row < table.rowCount()})
+        if (step not in (-1, 1) or not selected
+                or selected[0] + step < 0 or selected[-1] + step >= table.rowCount()):
+            return
+        before = self._capture_table_state()
+        order = list(range(len(before.rows)))
+        for row in (selected if step < 0 else reversed(selected)):
+            order[row], order[row + step] = order[row + step], order[row]
+        current = table.currentIndex()
+        cells = [(index.row(), index.column()) for index in table.selectedIndexes()
+                 if index.row() in selected]
+        target_row = current.row() + step if current.row() in selected else selected[0] + step
+        target_column = max(0, current.column())
+        horizontal, vertical = table.horizontalScrollBar().value(), table.verticalScrollBar().value()
+        # Move values and their complete RowBase together, including machining
+        # profiles, original model objects and automatic-field fallbacks.
+        self._restore_table_state(TableState(tuple(before.rows[i] for i in order),
+                                             tuple(before.bases[i] for i in order)))
+        self._history_state = before
+        self._record_history()
+        selection = table.selectionModel()
+        selection.clearSelection()
+        selection.setCurrentIndex(table.model().index(target_row, target_column),
+                                  QItemSelectionModel.SelectionFlag.NoUpdate)
+        for row, column in cells or [(selected[0], target_column)]:
+            selection.select(table.model().index(row + step, column),
+                             QItemSelectionModel.SelectionFlag.Select)
+        table.horizontalScrollBar().setValue(horizontal)
+        table.verticalScrollBar().setValue(vertical)
+        table.scrollTo(table.model().index(target_row, target_column))
+        table.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.statusBar().showMessage("已" + ("上移" if step < 0 else "下移") + f" {len(selected)} 个模块，请更新预览。")
 
     def _insert_module_rows(self, sources, target):
         table = self.parameter_table
@@ -2670,28 +2722,39 @@ class StandardWindow(MainWindow):
         return choice == QMessageBox.StandardButton.Discard or (
             choice == QMessageBox.StandardButton.Save and self.save_json())
 
-    def _recent_paths(self):
-        value = self._settings.value("projects/recent", [], type=list)
+    def _recent_paths(self, key: str = "projects/recent"):
+        value = self._settings.value(key, [], type=list)
         return [str(path) for path in value if path]
 
-    def _remember_project(self, path):
+    def _remember_project(self, path, *, saved: bool = False):
         path = str(Path(path).resolve())
-        others = [p for p in self._recent_paths() if Path(p) != Path(path)]
-        self._settings.setValue("projects/recent", [path, *others][:10])
+        keys = ("projects/recent", "projects/recent_saved") if saved else ("projects/recent",)
+        for key in keys:
+            others = [p for p in self._recent_paths(key) if Path(p) != Path(path)]
+            self._settings.setValue(key, [path, *others][:10])
+
+    def _clear_recent_projects(self):
+        self._settings.remove("projects/recent")
+        self._settings.remove("projects/recent_saved")
 
     def _refresh_recent_menu(self):
         self.recent_menu.clear()
-        paths = self._recent_paths()
-        if not paths:
-            self.recent_menu.addAction("暂无最近项目").setEnabled(False)
-            return
-        for path in paths:
-            item = self.recent_menu.addAction(Path(path).name.replace("&", "&&"))
-            item.setToolTip(path)
-            item.setEnabled(Path(path).is_file())
-            item.triggered.connect(lambda _checked=False, p=path: self._open_recent_project(p))
+        saved = self._recent_paths("projects/recent_saved")
+        saved_set = {Path(path) for path in saved}
+        others = [path for path in self._recent_paths() if Path(path) not in saved_set]
+        for title, paths, empty in (("最近保存", saved, "暂无最近保存的项目"),
+                                    ("最近打开", others, "暂无其他最近项目")):
+            self.recent_menu.addSection(title)
+            if not paths:
+                self.recent_menu.addAction(empty).setEnabled(False)
+            for path in paths:
+                item = self.recent_menu.addAction(Path(path).name.replace("&", "&&"))
+                item.setToolTip(path)
+                item.setEnabled(Path(path).is_file())
+                item.triggered.connect(lambda _checked=False, p=path: self._open_recent_project(p))
         self.recent_menu.addSeparator()
-        self.recent_menu.addAction("清空最近记录", lambda: self._settings.remove("projects/recent"))
+        clear = self.recent_menu.addAction("清空最近记录", self._clear_recent_projects)
+        clear.setEnabled(bool(saved or others))
 
     def _open_recent_project(self, path):
         try:
@@ -2715,7 +2778,7 @@ class StandardWindow(MainWindow):
         if super().save_json():
             self._saved_snapshot = self._project_snapshot()
             self._clear_recovery()
-            self._remember_project(self._project_save_path())
+            self._remember_project(self._project_save_path(), saved=True)
             self._append_log("项目 JSON 已保存")
             return True
         return False
@@ -3125,7 +3188,7 @@ class StandardWindow(MainWindow):
                 rollback.pop_all()
         self._saved_snapshot = self._project_snapshot()
         self._clear_recovery()
-        self._remember_project(path.with_suffix(".json"))
+        self._remember_project(path.with_suffix(".json"), saved=True)
 
     def _offer_open_export(self, path: Path, *, directory: bool = False) -> None:
         """Offer to open the actual exported file or its working directory."""
@@ -3255,6 +3318,7 @@ class StandardWindow(MainWindow):
             _run_background(progress, work)
             self._saved_snapshot = self._project_snapshot()
             self._clear_recovery()
+            self._remember_project(project_output_paths(path)["json"], saved=True)
             progress.finish("完整项目已导出")
             self.statusBar().showMessage(f"完整项目已导出到：{path.parent}")
             self._append_log(f"完整项目已导出到：{path.parent}")

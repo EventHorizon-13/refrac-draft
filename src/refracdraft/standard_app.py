@@ -44,6 +44,87 @@ def _check_command_toolbar(window) -> dict:
             "content_centers": centers, "separator_centers": separator_centers}
 
 
+def _smoke_test_module_order_and_recent(window) -> None:
+    from dataclasses import replace
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from PySide6.QtCore import QSettings, Qt
+    from PySide6.QtTest import QTest
+    from refracdraft.domain.models import BoardFaceFeature, BoardFaceProfile
+    from refracdraft.ui.standard_window import COLUMN_INDEX, PROFILE_COLUMN
+
+    table = window.parameter_table
+    original = window._capture_table_state()
+    settings = window._settings
+    undo, redo = list(window._undo_stack), list(window._redo_stack)
+    dirty, saved = window._drawing_dirty, window._saved_snapshot
+    try:
+        window._add_module()
+        window._add_module()
+        profile = BoardFaceProfile(features=(BoardFaceFeature(type=1, a=40, b=30),))
+        window._row_bases[1] = replace(window._row_bases[1], profile=profile,
+                                       automatic_fallback={"source_note": "move test"})
+        window._set_profile_button(table.cellWidget(1, PROFILE_COLUMN), profile)
+        window._reset_history()
+        before = window._capture_table_state()
+        table.clearSelection()
+        table.setCurrentCell(1, COLUMN_INDEX["module_id"])
+        table.setFocus()
+        QTest.keyClick(table, Qt.Key.Key_Up,
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        after = window._capture_table_state()
+        if after.rows != (before.rows[1], before.rows[0], before.rows[2]) or after.bases != (before.bases[1], before.bases[0], before.bases[2]):
+            raise ValueError("上移模块未完整保留参数及异形数据")
+        if table.currentRow() != 0 or window._selected_module_rows() != [0]:
+            raise ValueError("移动模块后选区没有跟随")
+        QTest.keyClick(table, Qt.Key.Key_Up,
+                       Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        if window._capture_table_state() != after or len(window._undo_stack) != 1:
+            raise ValueError("首行上移边界或撤销记录错误")
+        window.undo()
+        if window._capture_table_state() != before:
+            raise ValueError("模块排序无法撤销")
+        window.redo()
+        if window._capture_table_state() != after:
+            raise ValueError("模块排序无法重做")
+        window._move_module_rows([0, 1], 1)
+        if window._capture_table_state().rows != (after.rows[2], after.rows[0], after.rows[1]):
+            raise ValueError("多选模块下移顺序错误")
+        with TemporaryDirectory(prefix="refracdraft-recent-") as directory:
+            path = Path(directory)
+            window._settings = QSettings(str(path / "settings.ini"), QSettings.Format.IniFormat)
+            first, second, opened = (path / name for name in ("first.json", "second.json", "opened.json"))
+            for file in (first, second, opened):
+                file.touch()
+            window._remember_project(first, saved=True)
+            window._remember_project(second, saved=True)
+            window._remember_project(first, saved=True)
+            window._remember_project(opened)
+            window._settings.sync()
+            window._settings = QSettings(str(path / "settings.ini"), QSettings.Format.IniFormat)
+            if window._recent_paths("projects/recent_saved") != [str(first.resolve()), str(second.resolve())]:
+                raise ValueError("最近保存未按时间排序、去重或持久化")
+            window._refresh_recent_menu()
+            labels = [action.text() for action in window.recent_menu.actions()]
+            if labels.count("first.json") != 1 or not {"最近保存", "最近打开", "second.json", "opened.json"} <= set(labels):
+                raise ValueError("打开菜单缺少最近保存记录")
+            first.unlink()
+            window._refresh_recent_menu()
+            if next(action for action in window.recent_menu.actions() if action.text() == "first.json").isEnabled():
+                raise ValueError("已不存在的最近文件仍可打开")
+            window._clear_recent_projects()
+            if window._recent_paths() or window._recent_paths("projects/recent_saved"):
+                raise ValueError("最近记录未清空")
+    finally:
+        window._settings = settings
+        window._restore_table_state(original)
+        window._undo_stack[:] = undo
+        window._redo_stack[:] = redo
+        window._refresh_history_actions()
+        window._drawing_dirty, window._saved_snapshot = dirty, saved
+        table.setCurrentCell(0, 0)
+
+
 def _smoke_test_welded_output(window) -> None:
     from pathlib import Path
     from tempfile import TemporaryDirectory
@@ -1287,6 +1368,8 @@ def main() -> None:
             if len(window.rows) != 1:
                 raise ValueError("添加与删除模块失败")
             trace.write_text("module add/remove passed\n", encoding="utf-8")
+            _smoke_test_module_order_and_recent(window)
+            trace.write_text("module order and recent saved passed\n", encoding="utf-8")
 
             added = window._add_module()
             length_column = COLUMN_INDEX["length_mm"]
