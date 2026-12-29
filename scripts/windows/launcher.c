@@ -78,7 +78,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE prev,LPWSTR tail,int show) {
     n=GetModuleFileNameW(NULL,engine,32768);
     if (!n || n>=32768) return 1;
     base=wcsrchr(engine,L'\\');
-    if (!base || (base-engine)+1+_countof(name)>32768) return 1;
+    if (!base || (base-engine)+1+sizeof(name)/sizeof(name[0])>32768) return 1;
     wcscpy_s(base+1,32768-(size_t)(base+1-engine),name);
     if (wcslen(engine)+wcslen(tail)+4>=32768) return 1;
     swprintf_s(cmd,32768,L"\"%ls\" %ls",engine,tail);
