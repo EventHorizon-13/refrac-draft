@@ -12,7 +12,7 @@ hose_specs = ["25", "32"]  # 胶管规格选项，界面显示规格，明细自
 m_anchor_lengths_mm = [240, 220, 200, 180, 150, 120]  # M 形插针长度选项及自动选长依据，mm
 diamond_anchor_lengths_mm = [230, 200, 180, 150, 120]  # 菱形插针长度选项及自动选长依据，mm
 insert_anchor_lengths_mm = [450, 400, 350, 250]  # 旁插、快插的附加长度选项，mm，与 M 形规格并列
-# welded_m_anchor_lengths_mm = [240, 220, 200, 180, 150, 120]  # 焊接 M 形的独立长度选项，省略时跟随 M 形，mm
+# welded_m_anchor_lengths_mm = [240, 220, 200, 180, 150, 120]  # 焊接 M 型的独立长度选项，省略时跟随 M 形，mm
 welded_diamond_anchor_lengths_mm = []  # 焊接菱形的手填长度预设，mm，空数组表示可直接键入
 embedment_depths_mm = []  # 菱形和焊接菱形的嵌入深度预设，mm，如 [30,50,80]
 bolt_exposures_mm = []  # 焊接锚固件的螺栓外露长度预设，mm，如 [60,80,100]
@@ -59,8 +59,8 @@ pin_allowance_mm = 50  # M 形、菱形的自动选长上限等于安装处膨�
 insert_allowance_mm = 50  # 旁插、快插的自动计算长度等于安装处膨胀长度减此值，mm
 insert_standard_length_below_mm = 250  # 旁插、快插算出的长度低于此值时，优先取可用的 M 形常用规格，mm
 insert_note = "木板开口60*110 插针隔1层毯子插"  # 旁插、快插共用的默认自动备注
-other_front_allowance_mm = 60  # 焊接 M 形和其他类型在侧敲时按安装处膨胀长度减此值算自动长度，mm
-other_min_allowance_mm = 50  # 焊接 M 形和其他类型在普通／正常敲时查规格的最小预留量，mm
+other_front_allowance_mm = 60  # 焊接锚固件和其他类型在侧敲时按安装处膨胀长度减此值算自动长度，mm
+other_min_allowance_mm = 50  # 焊接锚固件和其他类型在普通／正常敲时查规格的最小预留量，mm
 other_max_allowance_mm = 60  # 同上，查规格的最大预留量，mm
 other_default_allowance_mm = 55  # 同上，没有匹配规格时按膨胀长度减此值算长度，mm
 
@@ -68,9 +68,9 @@ other_default_allowance_mm = 55  # 同上，没有匹配规格时按膨胀长度
 # 焊接模板可用 {bolt_length_mm} 螺栓总长、{exposure_mm} 外露、{embedment_mm} 嵌入，单位 mm。
 # 文本占位符有 {thread} 螺纹规格、{anchor_type} 锚固件类型、{module_id} 模块编号。
 # 数值 :g 去掉无意义的末尾零，:.1f 显示一位小数。填空字符串可省略对应自动文字。
-welded_m = "螺栓长度{bolt_length_mm:g}mm，外露{exposure_mm:g}mm"  # 焊接 M 形在「备注」选「自动」时生成的内容
+welded_m = "螺栓长度{bolt_length_mm:g}mm，外露{exposure_mm:g}mm"  # 焊接 M 型在「备注」选「自动」时生成的内容
 welded_diamond = "螺栓长度{bolt_length_mm:g}mm，外露{exposure_mm:g}mm"  # 焊接菱形在「备注」选「自动」时生成的内容
-welded_m_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接 M 形图上引线的文字
+welded_m_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接 M 型图上引线的文字
 welded_diamond_leader = "焊接{thread}螺栓 外露{exposure_mm:g}"  # 焊接菱形图上引线的文字
 front_taper = "侧敲"  # 正面大小头（侧敲）的自动备注
 side_taper = "正常敲"  # 侧面大小头（正常敲）的自动备注
@@ -86,6 +86,7 @@ anchor_length = "4、锚固件长度：{length}"  # 加工明细的锚固件长�
 quantity = "5、数量：{quantity} Pcs"  # 加工明细的生产数量行
 density = "6、容重：{density}"  # 加工明细的容重行，{density} 已含 kg/m³
 supplies = "7、{hose}，{board}"  # 加工明细的胶管及夹板行
+supplies_no_hose = "7、{board}"  # 焊接锚固件不写胶管时的夹板行
 remark = "8、{remark}"  # 加工明细的备注行，可修改前缀
 missing = "未填写"  # 材质或容重为空时显示
 no_anchor = "无"  # 无锚固件时，锚固件及长度行使用的文字

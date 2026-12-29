@@ -145,7 +145,7 @@ COMPACT_COLUMN_WIDTHS = {
     "board_exists": 40, "show_upper_board": 48, "show_lower_board": 48,
     "anchor_enabled": 48, "anchor_material": 64, "anchor_position_mm": 70,
     "anchor_count": 58, "anchor_length_mm": 64, "thread_spec": 64,
-    "pin_diameter_mm": 56, "hose_spec": 58, "bolt_exposure_mm": 88,
+    "pin_diameter_mm": 56, "hose_spec": 58, "bolt_type": 78, "bolt_exposure_mm": 88,
 }
 PROFILE_COLUMN = len(COLUMN_SPECS)
 COLUMN_BY_KEY = {spec.key: spec for spec in COLUMN_SPECS}
@@ -164,6 +164,7 @@ ANCHOR_SETTING_KEYS = (
     "anchor_spacing_mm",
     "anchor_count",
     "anchor_type",
+    "bolt_type",
     "anchor_length_mm",
     "anchor_material",
     "thread_spec",
@@ -2403,6 +2404,10 @@ class StandardWindow(MainWindow):
             self._cell_bool(row, "anchor_enabled") and self._cell_text(row, "anchor_type") in WELDED_ANCHOR_TYPES
             for row in range(table.rowCount())
         )
+        any_hose = any(
+            self._cell_bool(row, "anchor_enabled") and self._cell_text(row, "anchor_type") not in WELDED_ANCHOR_TYPES
+            for row in range(table.rowCount())
+        )
         any_pin_anchor = any(
             self._cell_bool(row, "anchor_enabled") and self._cell_text(row, "anchor_type") not in DIAMOND_ANCHOR_TYPES
             for row in range(table.rowCount())
@@ -2416,6 +2421,8 @@ class StandardWindow(MainWindow):
         table.setColumnHidden(COLUMN_INDEX["embedment_depth_mm"], not any_diamond)
         table.setColumnHidden(COLUMN_INDEX["pin_diameter_mm"], not any_pin_anchor)
         table.setColumnHidden(COLUMN_INDEX["bolt_exposure_mm"], not any_welded)
+        table.setColumnHidden(COLUMN_INDEX["bolt_type"], not any_welded)
+        table.setColumnHidden(COLUMN_INDEX["hose_spec"], not (any_anchor and any_hose))
 
         was_updating = self._updating_table
         self._updating_table = True
@@ -2426,6 +2433,7 @@ class StandardWindow(MainWindow):
                 anchor = self._cell_bool(row, "anchor_enabled")
                 anchor_type = self._cell_text(row, "anchor_type")
                 is_diamond = anchor_type in DIAMOND_ANCHOR_TYPES
+                is_welded = anchor_type in WELDED_ANCHOR_TYPES
                 taper_item = table.item(row, COLUMN_INDEX["taper_type"])
                 taper_item.setText(standard_taper_label(taper_item.text()))
                 position_item = table.item(row, COLUMN_INDEX["anchor_position_mm"])
@@ -2439,7 +2447,9 @@ class StandardWindow(MainWindow):
                 for key in ANCHOR_SETTING_KEYS:
                     enabled = anchor and not (key == "pin_diameter_mm" and is_diamond)
                     enabled = enabled and not (key == "embedment_depth_mm" and not is_diamond)
+                    enabled = enabled and not (key == "bolt_type" and anchor_type not in WELDED_ANCHOR_TYPES)
                     enabled = enabled and not (key == "bolt_exposure_mm" and anchor_type not in WELDED_ANCHOR_TYPES)
+                    enabled = enabled and not (key == "hose_spec" and is_welded)
                     self._set_cell_enabled(row, key, enabled, editable=not (equal and key == "anchor_spacing_mm"))
                 if taper:
                     self._sync_expansion_length(row)
@@ -2456,6 +2466,12 @@ class StandardWindow(MainWindow):
                 suggestions = resolve_automatic_values(values, self._row_bases[row].automatic_fallback)
                 for key in AUTOMATIC_FIELDS:
                     item = table.item(row, COLUMN_INDEX[key])
+                    if key == "hose_spec" and is_welded:
+                        if item.text().strip():
+                            item.setText("")
+                        item.setData(AUTOMATIC_PREVIEW_ROLE, "")
+                        item.setToolTip("焊接锚固件不使用胶管")
+                        continue
                     if key in EMPTY_SELECTS_AUTOMATIC and not item.text().strip():
                         item.setText(AUTOMATIC)
                     suggestion = suggestions.get(key)

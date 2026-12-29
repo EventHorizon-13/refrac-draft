@@ -7,6 +7,7 @@ import re
 from refracdraft.domain.models import (
     AnchorParameters,
     AnchorSpacing,
+    BoltType,
     DIAMOND_ANCHOR_TYPES,
     WELDED_ANCHOR_TYPES,
     AnchorType,
@@ -60,6 +61,7 @@ class StandardAnchorValues:
     custom_type_label: str = ""
     bolt_exposure_mm: float | None = None
     layout_mode: LayoutMode = LayoutMode.FIXED_SPACING
+    bolt_type: BoltType = BoltType.L
 
 
 def _positive(value: float | None, label: str, module_id: str) -> float:
@@ -207,13 +209,15 @@ def build_standard_anchor(
     data = base.model_dump(mode="python") if base else {}
     pin_diameter = (None if values.anchor_type in DIAMOND_ANCHOR_TYPES
                     else values.pin_diameter_mm)
+    hose_spec = "" if values.anchor_type in WELDED_ANCHOR_TYPES else values.hose_spec.strip()
     data.update(
         module_id=module_id,
         material=values.material.strip(),
         thread_spec=values.thread_spec.strip(),
         diameter_mm=pin_diameter,
         length_mm=None,
-        hose_spec=values.hose_spec.strip(),
+        hose_spec=hose_spec,
+        bolt_type=values.bolt_type,
         dimension_horizontal=True,
         bolt_exposure_mm=values.bolt_exposure_mm if values.enabled and values.anchor_type in WELDED_ANCHOR_TYPES else None,
         dimension_vertical=False,
@@ -335,12 +339,16 @@ def standard_anchor_values(anchor: AnchorParameters) -> StandardAnchorValues:
         spacing_mm=spacing,
         count=anchor.count,
         anchor_type=anchor.anchor_type,
+        bolt_type=anchor.bolt_type,
         embedment_depth_mm=anchor.embedment_depth_mm,
         bolt_exposure_mm=anchor.bolt_exposure_mm,
         material=anchor.material,
         thread_spec=anchor.thread_spec,
         pin_diameter_mm=anchor.diameter_mm,
-        hose_spec=anchor.hose_spec or _default_hose_spec(anchor.thread_spec),
+        hose_spec=(
+            "" if anchor.anchor_type in WELDED_ANCHOR_TYPES
+            else anchor.hose_spec or _default_hose_spec(anchor.thread_spec)
+        ),
         length_mm=anchor.length_mm,
         custom_type_label=anchor.custom_type_label,
         layout_mode=(LayoutMode.EQUAL_SEGMENTS if anchor.layout_mode == LayoutMode.EQUAL_SEGMENTS

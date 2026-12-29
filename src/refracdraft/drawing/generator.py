@@ -313,9 +313,12 @@ def _details(module, board, anchor) -> tuple[str, ...]:
     lines.append(_LABELS.quantity.format(quantity=module.production_quantity))
     density = f"{module.density_kg_m3:g} kg/m³" if module.density_kg_m3 else _LABELS.missing
     lines.append(_LABELS.density.format(density=density))
-    hose = anchor.hose_spec if anchor.exists else _LABELS.no_hose
     board_text = board.material if board.exists else _LABELS.no_board
-    lines.append(_LABELS.supplies.format(hose=hose or _LABELS.missing_hose, board=board_text))
+    if anchor.exists and anchor.anchor_type in WELDED_ANCHOR_TYPES:
+        lines.append(_LABELS.supplies_no_hose.format(board=board_text))
+    else:
+        hose = anchor.hose_spec if anchor.exists else _LABELS.no_hose
+        lines.append(_LABELS.supplies.format(hose=hose or _LABELS.missing_hose, board=board_text))
     if module.source_note:
         lines.append(_LABELS.remark.format(remark=module.source_note))
     return tuple(filter(None, lines))
@@ -518,7 +521,7 @@ class DrawingGenerator:
                     raise ValueError(f"{module.module_id}: 请填写焊接菱形的嵌入深度")
                 embedded = anchor.embedment_depth_mm
             if self.reference_library is None:
-                raise ValueError(f"{module.module_id}: 焊接锚固件需要参考 DXF 中的动态螺栓-L形图块")
+                raise ValueError(f"{module.module_id}: 焊接锚固件需要参考 DXF 中的锚固件图块")
             try:
                 bolt = welded_bolt_symbol(self.reference_library, anchor, exposure, embedded)
             except (KeyError, ValueError) as exc:

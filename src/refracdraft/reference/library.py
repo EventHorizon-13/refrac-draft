@@ -209,6 +209,7 @@ class ReferenceLibrary:
     def symbol_from_block(
         self, block_name: str, *, preserve_arcs: bool = False, rotate_left: bool = False,
         origin: tuple[float, float] | Literal["base_point"] | None = None,
+        allowed_types: frozenset[str] | None = None, deduplicate: bool = False,
     ) -> SymbolGeometry:
         """Extract editable linework relative to a supplied point or the bounds center."""
         if block_name not in self.doc.blocks:
@@ -219,7 +220,10 @@ class ReferenceLibrary:
         colors: list[int] = []
         lineweights: list[int] = []
         linetypes: list[str] = []
+        seen: set[tuple] = set()
         for entity in entities:
+            if allowed_types is not None and entity.dxftype() not in allowed_types:
+                continue
             try:
                 polyline = _anchor_polyline(entity) if preserve_arcs else None
                 if polyline is None:
@@ -233,6 +237,11 @@ class ReferenceLibrary:
                     polyline = Polyline(
                         tuple((-y, x) for x, y in polyline.points), polyline.closed, polyline.bulges,
                     )
+                if deduplicate:
+                    key = (polyline.points, polyline.closed, polyline.bulges)
+                    if key in seen:
+                        continue
+                    seen.add(key)
                 polylines.append(polyline)
                 colors.append(self._entity_aci_color(entity))
                 lineweights.append(self._entity_lineweight(entity))
@@ -305,6 +314,16 @@ class ReferenceLibrary:
     def welded_diamond_shoe(self) -> SymbolGeometry:
         # Visible nested shoe in 动态模块-焊接菱形锚固件2-夹板面 → *U298 → *U297.
         return self.symbol_from_block("G$C705DAB1D", preserve_arcs=True)
+
+    @cached_property
+    def welded_hex_bolt_symbol(self) -> SymbolGeometry:
+        """Visible hex-head outlines without hatch boundaries or duplicate edges."""
+        return self.symbol_from_block(
+            "六角头螺栓",
+            preserve_arcs=True,
+            allowed_types=frozenset({"LINE", "LWPOLYLINE"}),
+            deduplicate=True,
+        )
 
     def front_anchor_symbol(self, anchor_type: str, pin_length_mm: float | None = None) -> SymbolGeometry:
         if anchor_type in INSERT_ANCHOR_NAMES:

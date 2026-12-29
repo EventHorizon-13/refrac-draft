@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
-from refracdraft.domain.models import AnchorType
+from refracdraft.domain.models import AnchorType, WELDED_ANCHOR_TYPES
 from refracdraft.resources import application_directory
 
 
@@ -165,6 +165,7 @@ class Labels(RuleSection):
     quantity: str
     density: str
     supplies: str
+    supplies_no_hose: str = "7、{board}"
     remark: str
     missing: Name
     no_anchor: Name
@@ -177,14 +178,16 @@ class Labels(RuleSection):
     page_number: str
     footer_separator: str
 
-    @field_validator("name", "material", "anchor", "anchor_length", "quantity", "density", "supplies", "remark", "page_number")
+    @field_validator("name", "material", "anchor", "anchor_length", "quantity", "density", "supplies", "supplies_no_hose", "remark", "page_number")
     @classmethod
     def validate_labels(cls, value, info):
         samples = {
             "name": {"name": "M1"}, "material": {"material": "1430"},
             "anchor": {"anchor": "310M型M10φ8"}, "anchor_length": {"length": "230mm"},
             "quantity": {"quantity": 1}, "density": {"density": "220 kg/m³"},
-            "supplies": {"hose": "32胶管", "board": "9厘夹板"}, "remark": {"remark": "侧敲"},
+            "supplies": {"hose": "32胶管", "board": "9厘夹板"},
+            "supplies_no_hose": {"board": "9厘夹板"},
+            "remark": {"remark": "侧敲"},
             "page_number": {"page": 1, "pages": 2},
         }
         return _validate_template(value, samples[info.field_name])
@@ -309,8 +312,9 @@ class Rules(RuleSection):
         available = {kind.value for kind in AnchorType if kind != AnchorType.NONE} | {a.name for a in self.custom_anchors}
         if defaults.anchor_type not in available:
             raise ValueError(f"defaults.anchor_type 未定义：{defaults.anchor_type}")
+        welded_names = {kind.value for kind in WELDED_ANCHOR_TYPES}
         for name in self.remarks.by_anchor:
-            if name not in available or name in (AnchorType.WELDED_M, AnchorType.WELDED_DIAMOND):
+            if name not in available or name in welded_names:
                 raise ValueError(f"remarks.by_anchor 不支持 {name}，焊接锚固件请使用专用模板")
         return self
 

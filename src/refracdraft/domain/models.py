@@ -32,6 +32,12 @@ class AnchorType(StrEnum):
     CUSTOM = "自定义"
 
 
+class BoltType(StrEnum):
+    L = "L型"
+    HEX = "六角头"
+    STRAIGHT = "直型"
+
+
 DIAMOND_ANCHOR_TYPES = frozenset({AnchorType.DIAMOND, AnchorType.WELDED_DIAMOND})
 WELDED_ANCHOR_TYPES = frozenset({AnchorType.WELDED_M, AnchorType.WELDED_DIAMOND})
 
@@ -281,6 +287,7 @@ class AnchorParameters(BaseModel):
     exists: bool = True
     anchor_type: AnchorType = AnchorType.M_SHAPE
     custom_type_label: str = ""
+    bolt_type: BoltType = BoltType.L
     material: str = "310"
     thread_spec: str = "M10"
     diameter_mm: float | None = Field(default=None, gt=0)
@@ -317,6 +324,11 @@ class AnchorParameters(BaseModel):
     def validate_layout(self) -> "AnchorParameters":
         if not self.exists or self.anchor_type == AnchorType.NONE:
             return self
+        if self.anchor_type in WELDED_ANCHOR_TYPES:
+            # Welded anchors are fixed to the shell plate and never use a hose.
+            self.hose_spec = ""
+            if self.anchor_type == AnchorType.WELDED_M:
+                self.embedment_depth_mm = None
         if self.anchor_type == AnchorType.DIAMOND and self.embedment_depth_mm is None:
             from refracdraft.rules import active_rules
 

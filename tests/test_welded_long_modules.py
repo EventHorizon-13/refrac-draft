@@ -4,7 +4,7 @@ import ezdxf
 import pytest
 from openpyxl import load_workbook
 
-from refracdraft.domain.models import BoardFaceFeature, BoardFaceProfile, CutStart, Project
+from refracdraft.domain.models import AnchorParameters, AnchorType, BoardFaceFeature, BoardFaceProfile, BoltType, CutStart, LayoutMode, Project
 from refracdraft.drawing.generator import DrawingGenerator
 from refracdraft.drawing.layout import (
     DETAIL_VIEW_CLEARANCE_MM, _leader_text_bounds, detail_box, page_model_origins, place_cut_notes, view_bounds,
@@ -13,7 +13,88 @@ from refracdraft.drawing.layout import (
 from refracdraft.exporters.dxf import export_dxf
 from refracdraft.exporters.project import export_standard_excel
 from refracdraft.importers.excel import import_project_xlsx
-from refracdraft.standard_sheet import DEFAULT_ROW, build_standard_row
+from refracdraft.standard_sheet import DEFAULT_ROW, AUTOMATIC, build_standard_row, legacy_automatic_fields, resolve_automatic_values, row_values_from_models
+
+
+def test_welded_bolt_forms_are_independent_and_have_no_hose(tmp_path: Path):
+    from refracdraft.reference.library import ReferenceLibrary
+
+    generator = DrawingGenerator(ReferenceLibrary("references/示例.dxf"))
+    hex_symbol = generator.reference_library.welded_hex_bolt_symbol
+    assert len(hex_symbol.polylines) == 13
+    assert len({
+        (line.points, line.closed, line.bulges) for line in hex_symbol.polylines
+    }) == 13
+    rows = []
+    for kind, embedment in (("焊接M型", ""), ("焊接菱形", "50")):
+        signatures = set()
+        for form in ("L型", "六角头", "直型"):
+            values = {
+                **DEFAULT_ROW,
+                "module_id": f"W{len(rows) + 1}",
+                "anchor_enabled": True,
+                "anchor_type": kind,
+                "bolt_type": form,
+                "anchor_length_mm": "230",
+                "bolt_exposure_mm": "80",
+                "embedment_depth_mm": embedment,
+                "hose_spec": "32",
+            }
+            module, board, anchor = build_standard_row(values)
+            rows.append((module, board, anchor))
+            assert anchor.anchor_type.value == kind
+            assert anchor.bolt_type.value == form
+            assert anchor.hose_spec == ""
+            project = Project(modules=[module], boards=[board], anchors=[anchor])
+            drawing = generator.build_module(project, module)
+            signatures.add(tuple((line.points, line.closed) for line in drawing.board_view.anchor_symbols))
+            assert drawing.board_view.anchor_symbols
+            assert "7、9厘夹板" in drawing.details
+            assert all("胶管" not in line for line in drawing.details)
+            reopened = row_values_from_models(module, board, anchor)
+            assert reopened["bolt_type"] == form
+            assert reopened["hose_spec"] == ""
+        assert len(signatures) == 3
+
+    project = Project(
+        modules=[row[0] for row in rows[:3]],
+        boards=[row[1] for row in rows[:3]],
+        anchors=[row[2] for row in rows[:3]],
+    )
+    path = tmp_path / "bolt-forms.xlsx"
+    export_standard_excel(project, path)
+    recovered = import_project_xlsx(path)
+    assert [(anchor.anchor_type.value, anchor.bolt_type.value, anchor.hose_spec) for anchor in recovered.anchors] == [
+        ("焊接M型", "L型", ""),
+        ("焊接M型", "六角头", ""),
+        ("焊接M型", "直型", ""),
+    ]
+
+    automatic = {**DEFAULT_ROW, "anchor_enabled": True, "anchor_type": "焊接M型", "hose_spec": AUTOMATIC}
+    assert resolve_automatic_values(automatic).get("hose_spec", "") == ""
+    assert "hose_spec" not in legacy_automatic_fields(automatic)
+    normalized = AnchorParameters(
+        module_id="W1", anchor_type=AnchorType.WELDED_M, bolt_type=BoltType.HEX,
+        hose_spec="32胶管", layout_mode=LayoutMode.FIXED_SPACING, spacing_mm=300,
+    )
+    assert normalized.hose_spec == ""
+
+
+def test_legacy_standard_excel_without_bolt_form_uses_l(tmp_path: Path):
+    from refracdraft.importers.excel import _normalize_row
+
+    workbook = load_workbook("examples/standard_example_6_modules.xlsx")
+    sheet = workbook["标准版"]
+    headers = [cell.value for cell in sheet[1]]
+    sheet.delete_cols(headers.index("螺栓形式") + 1)
+    sheet.title = "数据"
+    path = tmp_path / "legacy-without-bolt-form.xlsx"
+    workbook.save(path)
+    project = import_project_xlsx(path)
+    assert len(project.modules) == 6
+    assert all(anchor.bolt_type == BoltType.L for anchor in project.anchors)
+    assert _normalize_row({"螺栓形式": "六角头"}, "anchors") == {"bolt_type": "六角头"}
+    assert _normalize_row({"螺栓形式": "直型"}, "anchors") == {"bolt_type": "直型"}
 
 
 def test_mixed_scale_frames_and_dimensions_keep_the_real_model_width(tmp_path: Path):

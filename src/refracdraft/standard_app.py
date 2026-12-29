@@ -179,6 +179,7 @@ def _smoke_test_welded_output(window) -> None:
     }
     short = build_standard_row(
         {**common, "module_id": "W1", "length_mm": "600", "anchor_type": "焊接M型", "bolt_exposure_mm": "50",
+         "bolt_type": "六角头",
          "show_upper_board": True, "show_lower_board": True,
          "taper_enabled": True, "taper_type": "正常敲", "big_head_mm": "300", "small_head_mm": "220"},
         board_face_profile=BoardFaceProfile(features=[
@@ -189,6 +190,7 @@ def _smoke_test_welded_output(window) -> None:
         {**common, "module_id": "W2", "length_mm": "4700", "thickness_mm": "550", "board_exists": False,
          "anchor_type": "焊接菱形", "anchor_length_mm": "220", "bolt_exposure_mm": "170",
          "embedment_depth_mm": "150",
+         "bolt_type": "直型",
          "anchor_count": "12", "anchor_spacing_mm": "380"},
     )
     modules, boards, anchors = zip(short, long)
@@ -199,6 +201,10 @@ def _smoke_test_welded_output(window) -> None:
     project = window._collect_project()
     if [anchor.bolt_exposure_mm for anchor in project.anchors] != [50, 170]:
         raise ValueError("焊接螺栓外露尺寸未从界面保存到项目")
+    if [anchor.bolt_type.value for anchor in project.anchors] != ["六角头", "直型"]:
+        raise ValueError("焊接螺栓形式未与锚固件独立保存")
+    if any(anchor.hose_spec for anchor in project.anchors):
+        raise ValueError("焊接锚固件仍保存了胶管")
     diamond = project.anchors[1]
     if (diamond.embedment_depth_mm, diamond.bolt_length_mm, diamond.length_mm) != (150, 320, 220):
         raise ValueError("焊接菱形的嵌入深度、螺栓长度和锚固件长度未正确保存")
@@ -222,7 +228,11 @@ def _smoke_test_welded_output(window) -> None:
         raise ValueError("下夹板未单独保留完整轮廓")
     if not short_drawing.side_view or len(short_drawing.side_view.anchor_symbols) <= 2:
         raise ValueError("焊接 M 型侧视图缺少锚固件本体")
+    if any("胶管" in line for line in short_drawing.details):
+        raise ValueError("焊接锚固件明细仍显示胶管")
     long_board = drawing.pages[1].modules[0].drawing.board_view
+    if any("胶管" in line for line in drawing.pages[1].modules[0].drawing.details):
+        raise ValueError("焊接菱形明细仍显示胶管")
     leader, = long_board.leaders
     if leader.text != "焊接M8螺栓 外露170":
         raise ValueError("焊接菱形外露引线缺失")
@@ -321,6 +331,21 @@ def main() -> None:
     from pathlib import Path
 
     freeze_support()
+    smoke = "--smoke-test" in sys.argv
+    pyi_splash = None
+    try:
+        import pyi_splash as _pyi_splash
+        pyi_splash = _pyi_splash
+    except ImportError:
+        pass
+    if pyi_splash is not None and (
+        smoke or (len(sys.argv) > 1 and sys.argv[1] == "--apply-update")
+    ):
+        try:
+            pyi_splash.close()
+        except Exception:
+            pass
+        pyi_splash = None
     if len(sys.argv) == 5 and sys.argv[1] == "--apply-update":
         from refracdraft.updater import apply_update
         try:
@@ -335,20 +360,42 @@ def main() -> None:
         from refracdraft.updater import cleanup_update
         Thread(target=cleanup_update, args=tuple(sys.argv[2:]), daemon=True).start()
         sys.argv = sys.argv[:1]
-    from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt
+    from PySide6.QtCore import QEvent, QEventLoop, QPoint, QPointF, QRect, QTimer, Qt
     from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QInputMethodEvent, QKeyEvent, QMouseEvent, QPainter, QPalette, QPixmap, QWheelEvent
-    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOptionViewItem, QWidget
 
-    from refracdraft.app import _check_rules, _smoke_test
-
-    smoke = "--smoke-test" in sys.argv
     trace = Path("RefracDraft-Standard-smoke-trace.txt")
     if smoke:
         trace.write_text("start\n", encoding="utf-8")
     app = QApplication([sys.argv[0]] if smoke else sys.argv)
     app.setOrganizationName("EventHorizon")
     app.setApplicationName("RefracDraft Standard")
+    splash = None
+    if not smoke:
+        try:
+            from refracdraft.release import app_version
+            from refracdraft.ui.splash import StartupSplash
+            splash = StartupSplash(app_version())
+            splash.start()
+            app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        except Exception as exc:
+            print(f"Startup splash unavailable: {exc}", file=sys.stderr)
+            if splash is not None:
+                try:
+                    splash.close()
+                except Exception:
+                    pass
+            splash = None
+        if pyi_splash is not None:
+            try:
+                pyi_splash.close()
+            except Exception:
+                pass
+            pyi_splash = None
+
+    from PySide6.QtTest import QTest
+    from refracdraft.app import _check_rules, _smoke_test
+
     recovery = _check_rules("RefracDraft-Standard-smoke-error.txt" if smoke else None)
 
     from refracdraft.domain.models import Project
@@ -388,7 +435,13 @@ def main() -> None:
         font = QFont(app.font())
         font.setFamilies(families)
         app.setFont(font)
+    if splash is not None:
+        splash.set_status("正在加载界面…")
+        app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
     window = StandardWindow()
+    if splash is not None:
+        splash.set_status("正在准备预览…")
+        app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
     if recovery:
         window.setWindowTitle(window.windowTitle() + " · 本次使用默认规则")
         window._append_log("规则文件无效，本次使用默认规则。原文件保留，请修复并重启后复核图纸。", error=True)
@@ -1361,6 +1414,8 @@ def main() -> None:
             type_cell.setText("菱形")
             if table.isColumnHidden(COLUMN_INDEX["embedment_depth_mm"]):
                 raise ValueError("菱形锚固件未显示嵌入深度")
+            if not table.isColumnHidden(COLUMN_INDEX["bolt_type"]):
+                raise ValueError("非焊接锚固件仍显示螺栓形式")
             type_cell.setText("M型")
             if not table.isColumnHidden(COLUMN_INDEX["embedment_depth_mm"]):
                 raise ValueError("非菱形锚固件仍显示嵌入深度")
@@ -1368,6 +1423,12 @@ def main() -> None:
                 type_cell.setText(label)
                 if table.isColumnHidden(COLUMN_INDEX["bolt_exposure_mm"]):
                     raise ValueError("焊接锚固件未显示螺栓外露长度")
+                if table.isColumnHidden(COLUMN_INDEX["bolt_type"]):
+                    raise ValueError("焊接锚固件未显示螺栓形式")
+                if not table.item(row, COLUMN_INDEX["bolt_type"]).flags() & Qt.ItemFlag.ItemIsEditable:
+                    raise ValueError("焊接锚固件的螺栓形式无法编辑")
+                if not table.isColumnHidden(COLUMN_INDEX["hose_spec"]):
+                    raise ValueError("焊接锚固件仍显示胶管")
                 depth_column = COLUMN_INDEX["embedment_depth_mm"]
                 if label == "焊接菱形" and (
                     table.isColumnHidden(depth_column)
@@ -1377,6 +1438,10 @@ def main() -> None:
             type_cell.setText("M型")
             if not table.isColumnHidden(COLUMN_INDEX["bolt_exposure_mm"]):
                 raise ValueError("普通锚固件仍显示螺栓外露长度")
+            if not table.isColumnHidden(COLUMN_INDEX["bolt_type"]):
+                raise ValueError("普通锚固件仍显示螺栓形式")
+            if table.isColumnHidden(COLUMN_INDEX["hose_spec"]):
+                raise ValueError("普通锚固件未恢复胶管列")
             trace.write_text("conditional fields passed\n", encoding="utf-8")
             check_column = COLUMN_INDEX["anchor_enabled"]
             table.setCurrentCell(row, check_column)
@@ -1627,6 +1692,9 @@ def main() -> None:
             raise SystemExit(1)
         return
     window.show()
+    if splash is not None:
+        splash.finish()
+        splash = None
     sys.exit(app.exec())
 
 

@@ -8,7 +8,7 @@ from typing import Any
 from openpyxl import load_workbook
 
 from refracdraft.domain.models import (
-    AnchorParameters, AnchorType, BoardFaceFeature, BoardFaceProfile, BoardParameters, CutFace, GeometryType, LayoutMode,
+    AnchorParameters, AnchorType, BoardFaceFeature, BoardFaceProfile, BoardParameters, BoltType, CutFace, GeometryType, LayoutMode,
     ModuleParameters, Project,
 )
 from refracdraft.standard_sheet import (
@@ -62,6 +62,7 @@ FIELD_ALIASES = {
         "module_id": {"模块编号", "编号", "型号", "模块型号"},
         "exists": {"是否有锚固件", "有无锚固件"},
         "anchor_type": {"锚固件类型", "锚固件形式", "锚固件", "类型"},
+        "bolt_type": {"螺栓形式", "焊接螺栓", "螺栓形状", "螺栓类型", "螺栓型式", "焊钉形式"},
         "custom_type_label": {"自定义锚固件名称"},
         "material": {"锚固件材质", "材质"},
         "thread_spec": {"螺纹规格", "规格", "螺纹"},
@@ -135,10 +136,18 @@ def _enum_value(field: str, value: Any) -> Any:
     v = value.strip()
     if field == "anchor_type":
         for token, normalized in (("无", "无"), ("焊接M型", "焊接M型"), ("焊接M形", "焊接M型"),
-                                  ("焊接菱形", "焊接菱形"), ("M型", "M型"), ("M形", "M型"), ("菱形", "菱形"),
-                                  ("旁插", "旁插"), ("快插", "快插")):
+                                  ("焊接菱形", "焊接菱形"), ("M型", "M型"), ("M形", "M型"),
+                                  ("菱形", "菱形"), ("旁插", "旁插"), ("快插", "快插")):
             if token in v:
                 return normalized
+    if field == "bolt_type":
+        if "六角" in v:
+            return BoltType.HEX.value
+        if "直" in v:
+            return BoltType.STRAIGHT.value
+        if "L" in v.upper() or "弯" in v:
+            return BoltType.L.value
+        return v
     if field == "geometry_type":
         if "反敲" in v:
             return GeometryType.REVERSE_TAPER
@@ -200,7 +209,7 @@ def _normalize_row(row: dict[str, Any], group: str) -> dict[str, Any]:
                        "board_face_height_mm", "density_kg_m3", "production_quantity", "thickness_mm",
                        "diameter_mm", "length_mm", "embedment_depth_mm", "bolt_exposure_mm", "count", "edge_offset_mm"}:
             value = _number(value)
-        elif field in {"geometry_type", "structure_type", "anchor_type", "layout_mode", "opening_mode"}:
+        elif field in {"geometry_type", "structure_type", "anchor_type", "bolt_type", "layout_mode", "opening_mode"}:
             label = value.strip() if field == "anchor_type" and isinstance(value, str) else ""
             if label != AnchorType.CUSTOM and ANCHOR_TYPE_BY_LABEL.get(label) == AnchorType.CUSTOM:
                 normalized["custom_type_label"] = label
@@ -406,7 +415,13 @@ def import_project_xlsx(path: str | Path) -> Project:
             headers = [str(value).strip() if value is not None else "" for value in row]
             while headers and not headers[-1]:
                 headers.pop()
-            if ws.title.strip() == "标准版" or set(headers) in (labels, labels - {"螺栓外露长度"}):
+            standard_headers = {
+                frozenset(labels),
+                frozenset(labels - {"螺栓外露长度"}),
+                frozenset(labels - {"螺栓形式"}),
+                frozenset(labels - {"螺栓外露长度", "螺栓形式"}),
+            }
+            if ws.title.strip() == "标准版" or frozenset(headers) in standard_headers:
                 profiles = _profiles(wb[PROFILE_SHEET]) if PROFILE_SHEET in wb.sheetnames else {}
                 fallbacks = None
                 legacy_notes = True

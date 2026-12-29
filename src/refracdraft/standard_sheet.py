@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import isclose, isfinite
 
 from refracdraft.domain.models import (
-    AnchorParameters, AnchorSpacing, AnchorType, BoardFaceProfile, BoardParameters, GeometryType, LayoutMode,
+    AnchorParameters, AnchorSpacing, AnchorType, BoardFaceProfile, BoardParameters, BoltType, GeometryType, LayoutMode,
     ModuleParameters, StructureType, DIAMOND_ANCHOR_TYPES, WELDED_ANCHOR_TYPES,
 )
 from refracdraft.geometry.primitives import anchor_spacing_span, board_anchor_top_offset, equal_segment_layout
@@ -25,6 +25,7 @@ MODULE_MATERIALS = _MENUS.module_materials
 BOARD_TYPES = _MENUS.board_types
 ANCHOR_MATERIALS = _MENUS.anchor_materials
 THREAD_SPECS = _MENUS.thread_specs
+BOLT_TYPES = ("L型", "六角头", "直型")
 PROFILE_SHEET = "异形参数"
 AUTOMATIC_SHEET = "联动设置"
 AUTOMATIC_FALLBACK_KEYS = ("board_material", "anchor_material", "hose_spec")
@@ -57,7 +58,8 @@ ANCHOR_TYPES = (
     ("自定义", AnchorType.CUSTOM),
 )
 _CONFIGURED_ANCHOR_TYPES = tuple((anchor.name, AnchorType.CUSTOM) for anchor in _RULES.custom_anchors)
-ANCHOR_TYPE_BY_LABEL = dict((*ANCHOR_TYPES, *_CONFIGURED_ANCHOR_TYPES))
+_LEGACY_ANCHOR_ALIASES = {"焊接M形": AnchorType.WELDED_M}
+ANCHOR_TYPE_BY_LABEL = {**dict(ANCHOR_TYPES), **_LEGACY_ANCHOR_ALIASES, **dict(_CONFIGURED_ANCHOR_TYPES)}
 ANCHOR_LABEL_BY_TYPE = {value: label for label, value in ANCHOR_TYPES}
 
 STRUCTURE_TYPES = (
@@ -113,6 +115,7 @@ COLUMN_SPECS = (
         82,
         "anchor",
     ),
+    ColumnSpec("bolt_type", "螺栓形式", "enum", BOLT_TYPES, 82, "anchor"),
     ColumnSpec("anchor_material", "材质", "combo", ANCHOR_MATERIALS, 60, "anchor"),
     ColumnSpec("anchor_position_mm", "位置", "number", (EQUAL_SEGMENTS,), 104, "anchor"),
     ColumnSpec("anchor_spacing_mm", "间距", group="anchor"),
@@ -148,6 +151,7 @@ DEFAULT_ROW = {
     "anchor_spacing_mm": f"{_DEFAULTS.anchor_spacing_mm:g}",
     "anchor_count": str(_DEFAULTS.anchor_count),
     "anchor_type": _DEFAULTS.anchor_type,
+    "bolt_type": BoltType.L.value,
     "anchor_length_mm": f"{_DEFAULTS.anchor_length_mm:g}",
     "anchor_material": _DEFAULTS.anchor_material,
     "thread_spec": _DEFAULTS.thread_spec,
@@ -253,7 +257,10 @@ def legacy_automatic_fields(values: dict[str, str | bool]) -> list[str]:
                              if values["anchor_type"] != AnchorType.WELDED_DIAMOND else ()),
     }
     automatic = automatic_fields(values)
-    return [key for key in AUTOMATIC_FIELDS if key in automatic or str(values[key]) in presets.get(key, ())]
+    fields = [key for key in AUTOMATIC_FIELDS if key in automatic or str(values[key]) in presets.get(key, ())]
+    if values.get("anchor_enabled") and str(values.get("anchor_type", "")).strip() in WELDED_ANCHOR_TYPES:
+        fields = [key for key in fields if key != "hose_spec"]
+    return fields
 
 
 def anchor_length_options(anchor_type: str, *, menus: Menus = _MENUS) -> tuple[str, ...]:
@@ -276,6 +283,22 @@ def _input_number(value: str | bool) -> float | None:
     except ValueError:
         return None
     return parsed if isfinite(parsed) and parsed > 0 else None
+
+
+def _bolt_type_value(value: str | BoltType) -> BoltType:
+    if isinstance(value, BoltType):
+        return value
+    text = str(value).strip()
+    for candidate in BoltType:
+        if text == candidate.value:
+            return candidate
+    if "六角" in text:
+        return BoltType.HEX
+    if "直" in text:
+        return BoltType.STRAIGHT
+    if text.upper().startswith("L") or "弯" in text:
+        return BoltType.L
+    return BoltType.L
 
 
 def _anchor_remark(values: dict[str, str | bool]) -> str:
@@ -413,7 +436,11 @@ def resolve_automatic_values(
              else _AUTOMATIC.anchor_material_below)
             if grade is not None else defaults["anchor_material"]
         ),
-        "hose_spec": _AUTOMATIC.hose_by_thread.get(thread, defaults["hose_spec"]),
+        "hose_spec": (
+            "" if values.get("anchor_enabled")
+            and str(values.get("anchor_type", "")).strip() in WELDED_ANCHOR_TYPES
+            else _AUTOMATIC.hose_by_thread.get(thread, defaults["hose_spec"])
+        ),
         "source_note": _REMARKS.separator.join(filter(None, (
             _taper_remark(values["taper_type"])
             if values["taper_enabled"] else "",
@@ -469,16 +496,17 @@ def row_values_from_models(
         "anchor_count": str(anchor_values.count),
         "anchor_type": anchor_values.custom_type_label
         or ANCHOR_LABEL_BY_TYPE.get(anchor_values.anchor_type, "M型"),
+        "bolt_type": anchor_model.bolt_type.value,
         "anchor_length_mm": f"{anchor_model.length_mm:g}" if anchor_model.length_mm is not None else "",
         "anchor_material": anchor_model.material,
         "thread_spec": anchor_model.thread_spec,
         "pin_diameter_mm": (
             f"{anchor_model.diameter_mm:g}" if anchor_model.diameter_mm is not None else ""
         ),
-        "hose_spec": _without_suffix(
-            anchor_model.hose_spec or anchor_values.hose_spec,
-            "胶管",
-        ),
+        "hose_spec": "" if (
+            anchor_model.anchor_type in WELDED_ANCHOR_TYPES
+            or anchor_values.anchor_type in WELDED_ANCHOR_TYPES
+        ) else _without_suffix(anchor_model.hose_spec or anchor_values.hose_spec, "胶管"),
         "embedment_depth_mm": (
             f"{anchor_values.embedment_depth_mm:g}"
             if anchor_values.embedment_depth_mm is not None
@@ -597,6 +625,11 @@ def _anchor_values(values: dict[str, str | bool], module_id: str) -> StandardAnc
             anchor_type = AnchorType(type_label)
         except ValueError:
             anchor_type = AnchorType.CUSTOM
+    hose_spec = (
+        "" if anchor_type in WELDED_ANCHOR_TYPES
+        else _hose_value(str(values["hose_spec"]).strip()) or "32胶管"
+    )
+    bolt_type = _bolt_type_value(values.get("bolt_type", BoltType.L.value))
     if not enabled:
         pin_text = str(values["pin_diameter_mm"]).strip()
         return StandardAnchorValues(
@@ -605,7 +638,8 @@ def _anchor_values(values: dict[str, str | bool], module_id: str) -> StandardAnc
             material=str(values["anchor_material"]).strip(),
             thread_spec=str(values["thread_spec"]).strip(),
             pin_diameter_mm=_optional_number(pin_text, "插针直径", module_id),
-            hose_spec=_hose_value(str(values["hose_spec"]).strip()) or "32胶管",
+            hose_spec=hose_spec,
+            bolt_type=bolt_type,
         )
     if anchor_type == AnchorType.NONE:
         raise ValueError(f"{module_id}: 已勾选锚固件，必须选择锚固件类型")
@@ -639,7 +673,8 @@ def _anchor_values(values: dict[str, str | bool], module_id: str) -> StandardAnc
         material=str(values["anchor_material"]).strip(),
         thread_spec=str(values["thread_spec"]).strip(),
         pin_diameter_mm=pin_diameter,
-        hose_spec=_hose_value(str(values["hose_spec"]).strip()) or "32胶管",
+        hose_spec=hose_spec,
         length_mm=_optional_number(str(values["anchor_length_mm"]), "锚固件长度", module_id),
+        bolt_type=bolt_type,
     )
 
