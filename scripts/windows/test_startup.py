@@ -159,7 +159,17 @@ def main(exe,mode,paused):
                     if u.FindWindowW(NAME,None)!=card or u.FindWindowW(None,title):
                         continue  # The main window may have covered the card during capture.
                     expected=(25,35,48) if mode=="dark" else (245,248,252)
-                    assert all(abs(a-b)<16 for a,b in zip(bg,expected)), f"实际屏幕主题不一致 {bg}"
+                    # Windows can return the previous desktop for the first few
+                    # compositor frames even after the new HWND is visible.
+                    # Wait for the actual themed pixels, then require every
+                    # captured frame to stay consistent.
+                    if not all(abs(a-b)<16 for a,b in zip(bg,expected)):
+                        if not frames and now-started<1.0:
+                            time.sleep(.015)
+                            continue
+                        raise AssertionError(f"实际屏幕主题不一致 {bg}")
+                    if not frames:
+                        elapsed=(now-started)*1000
                     assert frame.getextrema()[0][1]-frame.getextrema()[0][0]>50,"启动页空白"
                     frames.append((now-started,frame,rgb_center(frame,mode)))
                     if len(frames)==1 and mode=="light":
