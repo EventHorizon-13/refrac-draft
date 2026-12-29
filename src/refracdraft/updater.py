@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
 import json
@@ -12,8 +13,9 @@ import shutil
 import stat
 import subprocess
 import sys
-from tempfile import mkdtemp
+from tempfile import mkdtemp, gettempdir
 from threading import Event, Lock
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
@@ -346,6 +348,99 @@ def can_install():
     return sys.platform == "win32" and getattr(sys, "frozen", False) and Path(sys.executable).name in {EXE, ENGINE}
 
 
+def _win():
+    import ctypes
+    from ctypes import wintypes
+    return ctypes, wintypes, ctypes.WinDLL("kernel32", use_last_error=True)
+
+
+@contextmanager
+def _file_gate(path, *, timeout=2):
+    """An OS-owned exclusive sharing lock. No stale PID can keep it locked."""
+    ctypes, wt, kernel = _win()
+    kernel.CreateFileW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE)
+    kernel.CreateFileW.restype = wt.HANDLE
+    kernel.CloseHandle.argtypes = (wt.HANDLE,)
+    invalid = ctypes.c_void_p(-1).value
+    end = monotonic() + timeout
+    while True:
+        handle = kernel.CreateFileW(str(path), 0xC0000000, 0, None, 4, 0x80, None)
+        if handle != invalid and handle is not None:
+            break
+        error = ctypes.get_last_error()
+        if error not in (32, 33) or monotonic() >= end:
+            raise OSError(f"软件正在使用或已有更新正在进行，请关闭旧版并重试（Windows {error}）")
+        sleep(0.05)
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _target_processes(target):
+    """Detect old legacy (0.8.26 and earlier) entries that didn't hold run locks."""
+    ctypes, wt, kernel = _win()
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("th32ProcessID", wt.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wt.DWORD),
+                    ("cntThreads", wt.DWORD), ("th32ParentProcessID", wt.DWORD),
+                    ("pcPriClassBase", wt.LONG), ("dwFlags", wt.DWORD), ("szExeFile", wt.WCHAR * 260)]
+    kernel.CreateToolhelp32Snapshot.argtypes = (wt.DWORD, wt.DWORD)
+    kernel.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    kernel.Process32FirstW.argtypes = (wt.HANDLE, ctypes.POINTER(Entry))
+    kernel.Process32NextW.argtypes = (wt.HANDLE, ctypes.POINTER(Entry))
+    kernel.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
+    kernel.OpenProcess.restype = wt.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = (wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD))
+    kernel.CloseHandle.argtypes = (wt.HANDLE,)
+    snapshot = kernel.CreateToolhelp32Snapshot(2, 0)
+    if snapshot == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    result = []
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while ok:
+            if entry.szExeFile.casefold() in (EXE.casefold(), ENGINE.casefold()):
+                h = kernel.OpenProcess(0x1000, False, entry.th32ProcessID)
+                if h:
+                    try:
+                        buf = ctypes.create_unicode_buffer(32768)
+                        n = wt.DWORD(len(buf))
+                        if kernel.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                            if Path(buf.value).parent.resolve() == target:
+                                result.append(entry.th32ProcessID)
+                    finally:
+                        kernel.CloseHandle(h)
+            ok = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel.CloseHandle(snapshot)
+    return result
+
+
+def _ensure_old_stopped(target):
+    deadline = monotonic() + 3
+    while _target_processes(target):
+        if monotonic() >= deadline:
+            raise OSError("检测到旧版程序仍在运行。请关闭所有模块加工图生成器窗口后重试。")
+        sleep(0.1)
+
+
+def signal_installer_ready(name):
+    ctypes, wt, kernel = _win()
+    kernel.OpenEventW.argtypes = (wt.DWORD, wt.BOOL, wt.LPCWSTR)
+    kernel.OpenEventW.restype = wt.HANDLE
+    kernel.SetEvent.argtypes = (wt.HANDLE,)
+    kernel.CloseHandle.argtypes = (wt.HANDLE,)
+    h = kernel.OpenEventW(2, False, name)
+    if h:
+        try:
+            kernel.SetEvent(h)
+        finally:
+            kernel.CloseHandle(h)
+
+
 def start_installer(stage):
     if not can_install():
         raise OSError("仅打包后的 Windows 便携版支持原地更新")
@@ -353,73 +448,124 @@ def start_installer(stage):
     target = Path(sys.executable).resolve().parent
     if not (stage / EXE).is_file() or not (target / EXE).is_file():
         raise ValueError("更新路径无效")
-    # Verify writable before closing the user's running application.
     probe = target / (".update-permission-" + str(os.getpid()))
     with probe.open("xb"):
         pass
     probe.unlink()
-    _spawn(stage / EXE, ["--apply-update", os.getpid(), target, stage], stage)
+    # Keep the old UI alive until the independent installer has acquired its
+    # update lock and is visible. Older releases need no new argument.
+    ctypes, wt, kernel = _win()
+    name = f"Local\\RefracDraft.InstallReady.{os.getpid()}"
+    kernel.CreateEventW.argtypes = (wt.LPVOID, wt.BOOL, wt.BOOL, wt.LPCWSTR)
+    kernel.CreateEventW.restype = wt.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wt.HANDLE, wt.DWORD)
+    kernel.WaitForSingleObject.restype = wt.DWORD
+    kernel.CloseHandle.argtypes = (wt.HANDLE,)
+    ready = kernel.CreateEventW(None, True, False, name)
+    if not ready:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        _spawn(stage / EXE, ["--apply-update", os.getpid(), target, stage, name], stage)
+        if kernel.WaitForSingleObject(ready, 20_000) != 0:
+            raise TimeoutError("更新程序未确认启动。当前程序没有退出；请检查更新窗口，关闭旧版后可重试。")
+    finally:
+        kernel.CloseHandle(ready)
 
 
 def install_files(stage, target, launch):
-    """Replace packaged files with rollback; never overwrite user rules/fonts."""
+    """Compatibility entry for transactional test/tool use."""
+    from refracdraft.update_transaction import install_transaction
     stage, target = Path(stage), Path(target)
-    backup = stage.parent / "backup"
-    backup.mkdir()
-    changed = []
-    try:
-        files = sorted((p for p in stage.rglob("*") if p.is_file()),
-                       key=lambda p: p.name.casefold() == EXE.casefold())
-        for source in files:
-            relative = source.relative_to(stage)
-            destination = target / relative
-            if destination.exists() and (relative.parts[0].casefold() == "fonts"
-                                         or relative.as_posix().casefold() == "rules.toml"):
-                continue
-            if not destination.resolve().is_relative_to(target.resolve()):
-                raise ValueError("目标目录包含不安全的重定向路径")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            previous = backup / relative
-            existed = destination.exists()
-            if existed:
-                previous.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(destination, previous)
-            # Stage each replacement beside its target so os.replace is atomic.
-            from tempfile import NamedTemporaryFile
-            with NamedTemporaryFile(prefix=".refracdraft-", dir=destination.parent, delete=False) as output:
-                temporary = Path(output.name)
-            try:
-                with temporary.open("wb") as output, source.open("rb") as input_file:
-                    shutil.copyfileobj(input_file, output, CHUNK)
-                shutil.copystat(source, temporary)
-                temporary.replace(destination)
-                changed.append((destination, previous if existed else None))
-            finally:
-                temporary.unlink(missing_ok=True)
-        launch()
-    except BaseException:
-        for destination, previous in reversed(changed):
-            if previous is None:
-                destination.unlink(missing_ok=True)
-            else:
-                shutil.copy2(previous, destination)
-        raise
+    with __import__("tempfile").TemporaryDirectory(dir=stage.parent) as directory:
+        install_transaction(stage, target, Path(directory), on_verified=launch)
 
 
-def apply_update(pid, target, stage):
-    stage, target = Path(stage).resolve(), Path(target).resolve()
-    if (Path(sys.executable).resolve() not in {stage / EXE, stage / ENGINE} or stage.name != "package"
-        or not stage.parent.name.startswith(UPDATE_PREFIX)
-        or not (target / EXE).is_file() or target.is_relative_to(stage.parent)):
+def _valid_temp_stage(stage):
+    return (stage.name == "package" and stage.parent.name.startswith(UPDATE_PREFIX)
+            and stage.parent.parent.resolve() == Path(gettempdir()).resolve())
+
+
+def apply_update(pid, target, stage, *, progress=lambda *_: None, launch=False):
+    from refracdraft.update_transaction import (ROOT, PACKAGE, ACTIVE, COMPLETE, prepare_package,
+                                                 install_transaction, rollback)
+    if sys.platform != "win32":
+        raise OSError("仅支持 Windows 便携版原地更新")
+    target = Path(target).resolve()
+    root = target / ROOT
+    durable = root / PACKAGE
+    recovering = stage is None
+    stage = durable if recovering else Path(stage).resolve()
+    if (root.resolve().parent != target or Path(sys.executable).resolve()
+            not in {stage / EXE, stage / ENGINE}
+            or not (target / EXE).is_file() or not (stage / ENGINE).is_file()
+            or (recovering and not (root / ACTIVE).is_file())
+            or (not recovering and not _valid_temp_stage(stage))):
         raise ValueError("更新参数异常")
-    _wait_process(int(pid))
-    install_files(stage, target, lambda: _spawn(
-        target / EXE, ["--cleanup-update", stage.parent, os.getpid()], target))
+    with _file_gate(target / ".refracdraft-install.lock"):
+        progress("wait", 0, 0, "正在等待旧版和其他软件窗口退出")
+        if int(pid) in _target_processes(target):
+            _wait_process(int(pid))
+        # The native launcher guards new launches; wait briefly for any
+        # separately opened main windows. Never terminate the user's program.
+        with _file_gate(target / ".refracdraft-running.lock", timeout=5):
+            _ensure_old_stopped(target)
+            root.mkdir(exist_ok=True)
+            (root / COMPLETE).unlink(missing_ok=True)
+            if (root / ACTIVE).exists():
+                if not (durable / EXE).is_file() or not (durable / ENGINE).is_file():
+                    raise OSError("未完成安装的恢复包缺失；请勿强制启动。")
+                # Before changing a recovery package, recover its original
+                # journal. This is safe to repeat after another process crash.
+                rollback(root, target, progress)
+                if not recovering and stage != durable:
+                    (root / ACTIVE).unlink(missing_ok=True)
+            if not recovering:
+                original = root / "original-temp.txt"
+                original.write_text(str(stage.parent), encoding="utf-8")
+                progress("prepare", 0, 0, "正在准备独立恢复包")
+                durable = prepare_package(stage, root, progress)
+            # If executing from durable, its own Qt/Python runtime is separate
+            # from target runtime. Installation never updates the running helper.
+            install_transaction(durable, target, root, progress,
+                                before_engine=lambda: _ensure_old_stopped(target), retain_on_failure=True)
+    if launch:
+        launch_updated(target, root)
+    return root
+
+
+def launch_updated(target, recovery_root):
+    target, root = Path(target).resolve(), Path(recovery_root).resolve()
+    if root.parent != target or root.name != ".refracdraft-update" or (root / "active").exists():
+        raise OSError("安装尚未完成，暂不能打开软件")
+    _spawn(target / EXE, ["--cleanup-install", root, os.getpid()], target)
+
+
+def cleanup_install(root, pid=0):
+    from refracdraft.update_transaction import ROOT, ACTIVE, COMPLETE
+    root = Path(root).resolve()
+    target = Path(sys.executable).resolve().parent
+    if root != target / ROOT or (root / ACTIVE).exists() or not (root / COMPLETE).is_file():
+        return
+    try:
+        if int(pid):
+            _wait_process(int(pid))
+        with _file_gate(target / ".refracdraft-install.lock", timeout=0):
+            if (root / ACTIVE).exists() or not (root / COMPLETE).is_file():
+                return
+            original = root / "original-temp.txt"
+            if original.is_file():
+                origin = Path(original.read_text(encoding="utf-8")).resolve()
+                if origin.parent == Path(gettempdir()).resolve() and origin.name.startswith(UPDATE_PREFIX):
+                    shutil.rmtree(origin, ignore_errors=True)
+            shutil.rmtree(root, ignore_errors=True)
+    except (OSError, ValueError):
+        # Native guard uses the OS lock/active marker, not leftover files.
+        # A later normal launch can finish housekeeping.
+        pass
 
 
 def cleanup_update(root, pid):
     root = Path(root).resolve()
-    from tempfile import gettempdir
     if root.parent != Path(gettempdir()).resolve() or not root.name.startswith(UPDATE_PREFIX):
         return
     _wait_process(int(pid))

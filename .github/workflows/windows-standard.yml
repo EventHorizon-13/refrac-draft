@@ -163,10 +163,19 @@ jobs:
           name: Settings-DPI-validation
           path: appearance-*
           if-no-files-found: warn
+      - name: Exercise real update, interrupted-install recovery and launch protection
+        run: python scripts/windows/test_update.py dist/RefracDraft-Standard
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Installer-validation
+          path: updater-*.png
+          if-no-files-found: warn
       - name: Add portable instructions
         if: always()
         shell: pwsh
         run: |
+          Get-ChildItem "dist/RefracDraft-Standard" -Force -File | Where-Object { $_.Name -in @(".refracdraft-install.lock", ".refracdraft-running.lock") } | Remove-Item -Force
           Copy-Item "docs/WINDOWS_STANDARD.md" "dist/RefracDraft-Standard/README.md"
           New-Item -ItemType Directory -Force "dist/RefracDraft-Standard/fonts" | Out-Null
           Set-Content -Encoding utf8 "dist/RefracDraft-Standard/fonts/README.txt" "Place external SHX, TTF, OTF or TTC fonts in this folder."

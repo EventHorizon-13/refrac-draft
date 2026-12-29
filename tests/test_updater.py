@@ -148,3 +148,43 @@ def test_install_preserves_rules_and_rolls_back(tmp_path):
     assert (target / "rules.toml").read_text() == "custom rules"
     assert (target / "fonts" / "README.txt").read_text() == "custom fonts"
     assert (target / "project.json").read_text() == "project"
+
+
+def test_install_recovery_after_actual_process_exit(tmp_path):
+    import subprocess
+    import sys
+    from refracdraft.update_transaction import install_transaction, ROOT, ACTIVE, JOURNAL
+    package = tmp_path / "package"
+    target = tmp_path / "target"
+    root = target / ROOT
+    for p in (package, target):
+        (p / "_internal").mkdir(parents=True)
+    root.mkdir()
+    for name in (updater.EXE, updater.ENGINE, "_internal/library.bin"):
+        (package / name).write_bytes(b"new")
+        (target / name).write_bytes(b"old")
+    (target / "rules.toml").write_text("mine")
+    (package / "rules.toml").write_text("theirs")
+    command = r"""
+import os,sys
+from pathlib import Path
+from refracdraft.update_transaction import install_transaction
+def kill(phase,done,total,detail):
+    if phase=="install" and done==2:
+        os._exit(37)
+install_transaction(*(Path(x) for x in sys.argv[1:]),progress=kill)
+"""
+    result = subprocess.run([sys.executable, "-c", command, str(package), str(target), str(root)])
+    assert result.returncode == 37
+    assert (root / ACTIVE).exists() and (root / JOURNAL).exists()
+    assert (target / updater.EXE).read_bytes() == b"new"
+    assert (target / "_internal/library.bin").read_bytes() == b"old"
+    phases = []
+    install_transaction(package, target, root, lambda *args: phases.append(args))
+    assert not (root / ACTIVE).exists()
+    assert (target / "_internal/library.bin").read_bytes() == b"new"
+    assert (target / "rules.toml").read_text() == "mine"
+    assert any(p[0] == "rollback" for p in phases)
+    for phase in ("install","verify"):
+        counts=[p[1] for p in phases if p[0]==phase]
+        assert counts==list(range(4))

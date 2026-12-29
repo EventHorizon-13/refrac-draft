@@ -352,20 +352,24 @@ def main() -> None:
 
     freeze_support()
     smoke = "--smoke-test" in sys.argv
-    if len(sys.argv) == 5 and sys.argv[1] == "--apply-update":
-        from refracdraft.updater import apply_update
-        try:
-            apply_update(*sys.argv[2:])
-        except Exception as exc:
-            import ctypes
-            ctypes.windll.user32.MessageBoxW(None, str(exc), "RefracDraft 更新失败", 0x10)
-            raise SystemExit(1)
-        return
-    if len(sys.argv) == 4 and sys.argv[1] == "--cleanup-update":
+    if len(sys.argv) in (5, 6) and sys.argv[1] == "--apply-update":
+        from refracdraft.ui.installer import run_installer
+        raise SystemExit(run_installer(int(sys.argv[2]), sys.argv[3], sys.argv[4],
+                                       ready=sys.argv[5] if len(sys.argv) == 6 else None))
+    if len(sys.argv) == 3 and sys.argv[1] == "--recover-update":
+        from refracdraft.ui.installer import run_installer
+        raise SystemExit(run_installer(0, sys.argv[2], None))
+    if len(sys.argv) == 4 and sys.argv[1] in ("--cleanup-update", "--cleanup-install"):
         from threading import Thread
-        from refracdraft.updater import cleanup_update
-        Thread(target=cleanup_update, args=tuple(sys.argv[2:]), daemon=True).start()
+        from refracdraft.updater import cleanup_update, cleanup_install
+        cleanup = cleanup_install if sys.argv[1] == "--cleanup-install" else cleanup_update
+        Thread(target=cleanup, args=tuple(sys.argv[2:]), daemon=True).start()
         sys.argv = sys.argv[:1]
+    elif getattr(sys, "frozen", False) and not smoke:
+        from threading import Thread
+        from refracdraft.updater import cleanup_install
+        Thread(target=cleanup_install, args=(str(Path(sys.executable).parent / ".refracdraft-update"),),
+               daemon=True).start()
     from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt
     from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QInputMethodEvent, QKeyEvent, QMouseEvent, QPainter, QPalette, QPixmap, QWheelEvent
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOptionViewItem, QWidget

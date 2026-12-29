@@ -325,12 +325,17 @@ class AboutDialog(QDialog):
                     self.status.setText("已取消安装，当前项目保持不变")
                     shutil.rmtree(stage.parent, ignore_errors=True)
                     return
-            self.status.setText("正在启动更新程序…")
+            self.status.setText("正在打开独立安装窗口… 主程序将在安装窗口确认后退出")
+            self.check.setEnabled(False)
+            self.download.setEnabled(False)
+            QApplication.processEvents()
             start_installer(stage)
             if window is not None and hasattr(window, "_allow_discard_on_close"):
                 window._allow_discard_on_close = True
         except Exception as exc:
-            shutil.rmtree(stage.parent, ignore_errors=True)
+            # A helper may already be active. Do not erase its runtime.
+            self.check.setEnabled(True)
+            self.download.setEnabled(True)
             self.progress.hide()
             self.status.setText(f"无法安装更新：{exc}。可从发布页手动下载。")
             return
