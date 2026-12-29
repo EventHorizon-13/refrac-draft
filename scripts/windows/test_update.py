@@ -34,6 +34,10 @@ u.PostMessageW.argtypes = (wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 k.CreateFileW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE)
 k.CreateFileW.restype = wt.HANDLE
 k.CloseHandle.argtypes = (wt.HANDLE,)
+k.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
+k.OpenProcess.restype = wt.HANDLE
+k.WaitForSingleObject.argtypes = (wt.HANDLE, wt.DWORD)
+k.WaitForSingleObject.restype = wt.DWORD
 u.SetProcessDPIAware()
 
 
@@ -181,8 +185,16 @@ def test(candidate, home, stage):
     # Test the actual inherited engine/run lock after the native splash exits.
     blocked = k.CreateFileW(str(target/".refracdraft-running.lock"),0xC0000000,0,None,4,0x80,None)
     assert blocked in (None,ctypes.c_void_p(-1).value), "running engine did not retain native lock"
-    close(latest)
-    wait_for(lambda: not window(newtitle),"updated main closes")
+    # Window destruction precedes actual process exit and lock release; do not
+    # delete a live portable installation in the CI harness.
+    wait_for(lambda: not (target / ".refracdraft-update").exists(), "completed recovery cleanup")
+    process = k.OpenProcess(0x100000, False, pid(latest))
+    assert process
+    try:
+        close(latest)
+        assert k.WaitForSingleObject(process, 30_000) == 0
+    finally:
+        k.CloseHandle(process)
     print("Recovered, verified, opened new version; retained rules/fonts/project and running lock",flush=True)
 
 
