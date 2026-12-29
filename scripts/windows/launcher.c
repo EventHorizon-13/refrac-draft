@@ -21,27 +21,194 @@ static BOOL dark(void) {
                  L"AppsUseLightTheme", RRF_RT_REG_DWORD, NULL, &light, &n);
     return light == 0;
 }
-static void paint(HWND hwnd, HDC dc) {
-    RECT r; BITMAP info; HDC src = CreateCompatibleDC(dc);
-    HGDIOBJ old = SelectObject(src, face);
-    GetObjectW(face,sizeof(info),&info); GetClientRect(hwnd,&r);
-    SetStretchBltMode(dc,HALFTONE); SetBrushOrgEx(dc,0,0,NULL);
-    StretchBlt(dc,0,0,r.right,r.bottom,src,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
-    SelectObject(src,old); DeleteDC(src);
+// Animation and phase overlays live in the original native HWND. The static
+// face is scaled once, then only the dirty track or status region is blitted.
+#define SPLASH_WIDTH 480
+#define SPLASH_HEIGHT 208
+#define SPLASH_TIMER 1
+#define SPLASH_PHASE_MESSAGE (WM_APP+0x164)
+static HINSTANCE splash_instance;
+static HBITMAP phase_image;
+static HBRUSH marquee_brush;
+static BOOL splash_dark;
+static unsigned int current_phase;
+static ULONGLONG started_at;
+
+typedef struct {
+    HDC dc;
+    HBITMAP bitmap;
+    HGDIOBJ previous;
+} Surface;
+static Surface backdrop, frame;
+static int cached_w, cached_h;
+
+static void free_surface(Surface *surface) {
+    if (surface->dc && surface->previous && surface->previous!=HGDI_ERROR)
+        SelectObject(surface->dc,surface->previous);
+    if (surface->bitmap) DeleteObject(surface->bitmap);
+    if (surface->dc) DeleteDC(surface->dc);
+    ZeroMemory(surface,sizeof(*surface));
+}
+static BOOL make_surface(Surface *surface,HDC dc,int w,int h) {
+    surface->dc=CreateCompatibleDC(dc);
+    if (!surface->dc) return FALSE;
+    surface->bitmap=CreateCompatibleBitmap(dc,w,h);
+    if (!surface->bitmap) { free_surface(surface); return FALSE; }
+    surface->previous=SelectObject(surface->dc,surface->bitmap);
+    if (!surface->previous || surface->previous==HGDI_ERROR) {
+        free_surface(surface); return FALSE;
+    }
+    return TRUE;
+}
+static RECT scaled_rect(int x1,int y1,int x2,int y2,int w,int h) {
+    RECT r={MulDiv(x1,w,SPLASH_WIDTH),MulDiv(y1,h,SPLASH_HEIGHT),
+            MulDiv(x2,w,SPLASH_WIDTH),MulDiv(y2,h,SPLASH_HEIGHT)};
+    return r;
+}
+static RECT status_rect(int w,int h) { return scaled_rect(42,176,372,201,w,h); }
+static RECT track_rect(int w,int h) { return scaled_rect(28,162,452,167,w,h); }
+
+static BOOL draw_bitmap(HDC dc,HBITMAP bitmap,RECT area) {
+    BITMAP info;
+    HDC src;
+    HGDIOBJ old;
+    BOOL ok;
+    if (!bitmap || !GetObjectW(bitmap,sizeof(info),&info)) return FALSE;
+    src=CreateCompatibleDC(dc);
+    if (!src) return FALSE;
+    old=SelectObject(src,bitmap);
+    if (!old || old==HGDI_ERROR) { DeleteDC(src); return FALSE; }
+    SetStretchBltMode(dc,HALFTONE);
+    SetBrushOrgEx(dc,0,0,NULL);
+    ok=StretchBlt(dc,area.left,area.top,area.right-area.left,area.bottom-area.top,
+                  src,0,0,info.bmWidth,info.bmHeight,SRCCOPY);
+    SelectObject(src,old);
+    DeleteDC(src);
+    return ok;
+}
+static BOOL draw_backdrop(HDC dc,int w,int h) {
+    RECT full={0,0,w,h};
+    if (!draw_bitmap(dc,face,full)) return FALSE;
+    if (phase_image) draw_bitmap(dc,phase_image,status_rect(w,h));
+    return TRUE;
+}
+static BOOL ensure_backdrop(HDC dc,int w,int h) {
+    if (backdrop.dc && frame.dc && cached_w==w && cached_h==h)
+        return TRUE;
+    free_surface(&backdrop);
+    free_surface(&frame);
+    if (!make_surface(&backdrop,dc,w,h) || !make_surface(&frame,dc,w,h) ||
+        !draw_backdrop(backdrop.dc,w,h)) {
+        free_surface(&backdrop);
+        free_surface(&frame);
+        cached_w=cached_h=0;
+        return FALSE;
+    }
+    cached_w=w;
+    cached_h=h;
+    return TRUE;
+}
+static void draw_marquee(HDC dc,int w,int h) {
+    RECT bounds=track_rect(w,h), bar;
+    int span=bounds.right-bounds.left;
+    int length=MulDiv(80,w,SPLASH_WIDTH);
+    int height=max(2,MulDiv(2,h,SPLASH_HEIGHT));
+    int offset;
+    // This is an indeterminate sweep, not a fabricated percent complete.
+    // Elapsed monotonic time keeps motion smooth even if a timer tick is missed.
+    ULONGLONG elapsed=(GetTickCount64()-started_at+95)%1200;
+    if (span<=0 || length<=0 || !marquee_brush) return;
+    offset=MulDiv((int)elapsed,span+length,1200)-length;
+    bar.left=bounds.left+max(0,offset);
+    bar.right=bounds.left+min(span,offset+length);
+    bar.top=MulDiv(164,h,SPLASH_HEIGHT)-height/2;
+    bar.bottom=bar.top+height;
+    if (bar.right>bar.left) FillRect(dc,&bar,marquee_brush);
+}
+static void paint(HWND hwnd,HDC dc,const RECT *dirty) {
+    RECT client,area;
+    int w,h;
+    if (!GetClientRect(hwnd,&client)) return;
+    w=client.right; h=client.bottom;
+    if (w<=0 || h<=0) return;
+    if (dirty) {
+        if (!IntersectRect(&area,&client,dirty)) return;
+    } else area=client;
+    if (ensure_backdrop(dc,w,h)) {
+        // Restore just the invalidated portion to the frame buffer, render
+        // the overlay there and present it in a single blit (no erase flash).
+        BitBlt(frame.dc,area.left,area.top,area.right-area.left,area.bottom-area.top,
+               backdrop.dc,area.left,area.top,SRCCOPY);
+        draw_marquee(frame.dc,w,h);
+        BitBlt(dc,area.left,area.top,area.right-area.left,area.bottom-area.top,
+               frame.dc,area.left,area.top,SRCCOPY);
+    } else {
+        // Low-resource fallback preserves a visible native splash.
+        draw_backdrop(dc,w,h);
+        draw_marquee(dc,w,h);
+    }
+}
+static void set_phase(HWND hwnd,WPARAM phase) {
+    HBITMAP next;
+    RECT client,area;
+    if (phase<1 || phase>5 || phase<=current_phase) return;
+    // Load only when a real application milestone arrives; no extra startup
+    // font setup or eagerly loading all phase art before the first frame.
+    next=LoadImageW(splash_instance,MAKEINTRESOURCEW((splash_dark?210:200)+(int)phase),
+                    IMAGE_BITMAP,0,0,LR_CREATEDIBSECTION);
+    if (!next) return;
+    if (phase_image) DeleteObject(phase_image);
+    phase_image=next;
+    current_phase=(unsigned int)phase;
+    if (!GetClientRect(hwnd,&client)) return;
+    area=status_rect(client.right,client.bottom);
+    if (backdrop.dc && cached_w==client.right && cached_h==client.bottom) {
+        if (!draw_bitmap(backdrop.dc,phase_image,area)) {
+            free_surface(&backdrop);
+            free_surface(&frame);
+            cached_w=cached_h=0;
+        }
+    }
+    InvalidateRect(hwnd,&area,FALSE);
 }
 static LRESULT CALLBACK proc(HWND hwnd, UINT m, WPARAM w, LPARAM l) {
-    if (m==WM_PAINT) { PAINTSTRUCT p; HDC dc=BeginPaint(hwnd,&p); paint(hwnd,dc); EndPaint(hwnd,&p); return 0; }
-    if (m==WM_PRINTCLIENT) { paint(hwnd,(HDC)w); return 0; }
+    if (m==WM_PAINT) {
+        PAINTSTRUCT p; HDC dc=BeginPaint(hwnd,&p);
+        if (dc) paint(hwnd,dc,&p.rcPaint);
+        EndPaint(hwnd,&p);
+        return 0;
+    }
+    if (m==WM_PRINTCLIENT) { paint(hwnd,(HDC)w,NULL); return 0; }
+    if (m==WM_TIMER && w==SPLASH_TIMER) {
+        RECT client,area;
+        if (GetClientRect(hwnd,&client)) {
+            area=track_rect(client.right,client.bottom);
+            InvalidateRect(hwnd,&area,FALSE);
+        }
+        return 0;
+    }
+    if (m==SPLASH_PHASE_MESSAGE) { set_phase(hwnd,w); return 0; }
+    if (m==WM_DESTROY) KillTimer(hwnd,SPLASH_TIMER);
     if (m==WM_ERASEBKGND || m==WM_CLOSE) return 0;
     return DefWindowProcW(hwnd,m,w,l);
+}
+static void free_face(void) {
+    free_surface(&backdrop);
+    free_surface(&frame);
+    if (face) { DeleteObject(face); face=NULL; }
+    if (phase_image) { DeleteObject(phase_image); phase_image=NULL; }
+    if (marquee_brush) { DeleteObject(marquee_brush); marquee_brush=NULL; }
 }
 static HWND show_face(HINSTANCE instance) {
     POINT pt={0}; MONITORINFO mon={sizeof(mon)}; WNDCLASSW wc={0}; HWND hwnd;
     int dpi,w,h,left,top,rad;
     GetCursorPos(&pt);
     if (!GetMonitorInfoW(MonitorFromPoint(pt,MONITOR_DEFAULTTOPRIMARY),&mon)) return NULL;
-    face=LoadImageW(instance,MAKEINTRESOURCEW(dark()?102:101),IMAGE_BITMAP,0,0,LR_CREATEDIBSECTION);
+    splash_instance=instance;
+    splash_dark=dark();
+    face=LoadImageW(instance,MAKEINTRESOURCEW(splash_dark?102:101),IMAGE_BITMAP,0,0,LR_CREATEDIBSECTION);
     if (!face) return NULL;
+    marquee_brush=CreateSolidBrush(splash_dark?RGB(129,189,255):RGB(38,106,166));
     wc.hInstance=instance; wc.lpfnWndProc=proc; wc.lpszClassName=CLASS;
     wc.hCursor=LoadCursorW(NULL,IDC_ARROW);
     if (!RegisterClassW(&wc)) return NULL;
@@ -53,8 +220,10 @@ static HWND show_face(HINSTANCE instance) {
     left=mon.rcWork.left+(mon.rcWork.right-mon.rcWork.left-w)/2;
     top=mon.rcWork.top+(mon.rcWork.bottom-mon.rcWork.top-h)/2;
     SetWindowRgn(hwnd,CreateRoundRectRgn(0,0,w+1,h+1,rad,rad),FALSE);
+    started_at=GetTickCount64();
     SetWindowPos(hwnd,HWND_TOP,left,top,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
     UpdateWindow(hwnd);
+    SetTimer(hwnd,SPLASH_TIMER,28,NULL);
     return hwnd;
 }
 // The lock files themselves are deliberately persistent. Windows owns their locks
@@ -151,7 +320,7 @@ bad_path:
     return INVALID_HANDLE_VALUE;
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE prev,LPWSTR tail,int show) {
-    wchar_t folder[PATH_CAP], engine[PATH_CAP], cmd[PATH_CAP], evt[96];
+    wchar_t folder[PATH_CAP], engine[PATH_CAP], cmd[PATH_CAP], evt[96], hwnd_text[32];
     const wchar_t name[]=L"RefracDraft-Engine.exe";
     STARTUPINFOW si={sizeof(si)}; PROCESS_INFORMATION pi={0}; DWORD result=0;
     int argc=0; LPWSTR *argv=CommandLineToArgvW(GetCommandLineW(),&argc); HWND splash=NULL;
@@ -178,6 +347,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE prev,LPWSTR tail,int show) {
         swprintf_s(evt,96,L"Local\\RefracDraft.Ready.%lu",GetCurrentProcessId());
         ready=CreateEventW(NULL,TRUE,FALSE,evt);
         if (ready) SetEnvironmentVariableW(L"REFRACDRAFT_READY_EVENT",evt);
+        else SetEnvironmentVariableW(L"REFRACDRAFT_READY_EVENT",NULL);
+        if (splash) {
+            swprintf_s(hwnd_text,32,L"%llu",(unsigned long long)(ULONG_PTR)splash);
+            SetEnvironmentVariableW(L"REFRACDRAFT_SPLASH_HWND",hwnd_text);
+        } else SetEnvironmentVariableW(L"REFRACDRAFT_SPLASH_HWND",NULL);
     }
     swprintf_s(cmd,PATH_CAP,L"\"%ls\" %ls",engine,tail);
     // The running lock is inheritable; our engine retains it after the splash
@@ -185,6 +359,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE prev,LPWSTR tail,int show) {
     if (!CreateProcessW(engine,cmd,NULL,NULL,running!=INVALID_HANDLE_VALUE,0,NULL,NULL,&si,&pi)) {
         if (running!=INVALID_HANDLE_VALUE) CloseHandle(running);
         if (splash) DestroyWindow(splash);
+        free_face();
+        if (ready) CloseHandle(ready);
         caption(L"Cannot start RefracDraft-Engine.exe. Extract the entire portable package.",MB_ICONERROR);
         return 1;
     }
@@ -201,7 +377,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE prev,LPWSTR tail,int show) {
         }
     }
     if (splash) DestroyWindow(splash);
-    if (face) DeleteObject(face);
+    free_face();
     if (ready) CloseHandle(ready);
     CloseHandle(pi.hProcess);
     return (int)result;

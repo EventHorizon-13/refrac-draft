@@ -1,4 +1,4 @@
-"""Real portable 0.8.26 -> candidate update: failure, retry, crash, recovery."""
+"""Real portable 0.8.27 -> candidate update: failure, retry, crash, recovery."""
 from __future__ import annotations
 import ctypes
 from ctypes import wintypes as wt
@@ -14,11 +14,11 @@ import urllib.request
 from zipfile import ZipFile
 from PIL import ImageGrab
 
-BASE = "https://github.com/EventHorizon-13/refrac-draft/releases/download/standard-v0.8.26/RefracDraft-Standard-Windows-x64-portable-v0.8.26.zip"
-BASE_SHA = "eea4b4646e8962f1fd53b53783e725e5445880ff677292cf230a1961aec0f1eb"
+BASE = "https://github.com/EventHorizon-13/refrac-draft/releases/download/standard-v0.8.27/RefracDraft-Standard-Windows-x64-portable-v0.8.27.zip"
+BASE_SHA = "8961f1eb7b059dd10e1408ae021e7466656f7d2d5f9e03a8f674ac10a237e9a4"
 EXE = "RefracDraft-Standard.exe"
 TITLE = "模块加工图生成器 · 软件更新"
-OLD = "模块加工图生成器 · v0.8.26"
+OLD = "模块加工图生成器 · v0.8.27"
 VERSION = Path("_internal/assets/build-version.txt")
 u = ctypes.WinDLL("user32", use_last_error=True)
 k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -34,6 +34,8 @@ u.PostMessageW.argtypes = (wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
 k.CreateFileW.argtypes = (wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE)
 k.CreateFileW.restype = wt.HANDLE
 k.CloseHandle.argtypes = (wt.HANDLE,)
+k.CreateEventW.argtypes=(wt.LPVOID,wt.BOOL,wt.BOOL,wt.LPCWSTR)
+k.CreateEventW.restype=wt.HANDLE
 k.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
 k.OpenProcess.restype = wt.HANDLE
 k.WaitForSingleObject.argtypes = (wt.HANDLE, wt.DWORD)
@@ -112,7 +114,7 @@ def test(candidate, home, stage):
     marker = target / ".refracdraft-update/active"
     old_hash = sha(target/EXE)
     new_hash = sha(stage/EXE)
-    assert old_hash != new_hash and (target/VERSION).read_text().strip() == "0.8.26"
+    assert old_hash != new_hash and (target/VERSION).read_text().strip() == "0.8.27"
     rules = target / "rules.toml"
     rules.write_bytes(rules.read_bytes() + b"\n# CI-preserve-rule\n")
     original_rules = rules.read_bytes()
@@ -127,8 +129,17 @@ def test(candidate, home, stage):
     locked = k.CreateFileW(str(target/VERSION), 0x80000000, 0, None, 3, 0x80, None)
     assert locked not in (None, ctypes.c_void_p(-1).value)
     try:
-        spawn(stage/EXE, "--apply-update", oldpid, target, stage)
-        install = wait_for(lambda: window(TITLE), "independent installer")
+        # 0.8.27's handoff requires the installer to own its gate before the
+        # old application closes. Test the real optional event argument.
+        ready_name=f"Local\\RefracDraft.CI.InstallReady.{os.getpid()}"
+        ready=k.CreateEventW(None,True,False,ready_name)
+        assert ready
+        try:
+            spawn(stage/EXE, "--apply-update", oldpid, target, stage, ready_name)
+            install = wait_for(lambda: window(TITLE), "independent installer")
+            assert k.WaitForSingleObject(ready,20000)==0,"installer did not confirm gate handoff"
+        finally:
+            k.CloseHandle(ready)
         shot(install,"waiting")
         assert window(OLD), "Installer didn't coexist with the old main window"
         close(oldwin)
@@ -144,7 +155,7 @@ def test(candidate, home, stage):
         print("Locked-file update failed safely; old executable restored", flush=True)
     finally:
         k.CloseHandle(locked)
-    assert (target/VERSION).read_text().strip()=="0.8.26"
+    assert (target/VERSION).read_text().strip()=="0.8.27"
     # Retry via the actual GUI. While the native launcher is updated, another
     # double-click must not start an incomplete 0.8.27.
     click_action(install)
@@ -206,7 +217,7 @@ if __name__ == "__main__":
         try:
             test(candidate,Path(h),root/"package")
         finally:
-            for title in (TITLE, OLD, "模块加工图生成器 · v0.8.27", "RefracDraft Standard"):
+            for title in (TITLE, OLD, "模块加工图生成器 · v0.8.28", "RefracDraft Standard"):
                 handle=window(title)
                 if handle:
                     close(handle)

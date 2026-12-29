@@ -7,6 +7,11 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 SIZE = (480, 208)
 S = 2  # crisp up through 200% Windows display scaling
+STATUSES = (
+    "正在初始化界面", "正在读取加工规则", "正在载入绘图组件",
+    "正在构建工作台", "正在显示主界面",
+)
+STATUS_BOX = (42, 176, 330, 25)
 
 
 def render(mode, version, font_path):
@@ -42,12 +47,22 @@ def render(mode, version, font_path):
     txt(28,83,"模块加工图生成器",27,ink)
     txt(30,129,"二维加工图工作台",13,muted)
     line([(28,164),(452,164)],edge)
-    line([(28,164),(60,164)],accent,2)
+    # Blank track: the actual live splash paints its indeterminate indicator.
     d.ellipse((29*S,184*S,34*S,189*S),fill=accent)
     txt(43,179,"正在启动",12,muted)
     font=ImageFont.truetype(str(font_path),12*S)
     d.text((452*S,179*S),"v"+version,fill=muted,font=font,anchor="rt")
     d.rounded_rectangle((0,0,im.width-1,im.height-1),radius=12*S,outline=edge,width=S)
+    return im
+
+
+def render_status(mode, text, font_path):
+    paper, muted = ("#192330", "#a7b7ca") if mode == "dark" else ("#f5f8fc", "#536a82")
+    x, y, width, height = STATUS_BOX
+    im = Image.new("RGB", (width*S,height*S), paper)
+    d = ImageDraw.Draw(im)
+    font = ImageFont.truetype(str(font_path),12*S)
+    d.text(((43-x)*S,(179-y)*S),text,fill=muted,font=font,anchor="lt")
     return im
 
 
@@ -63,6 +78,10 @@ def main():
         art=render(mode,version,args.font)
         art.save(ROOT/f"assets/splash-{mode}.png",optimize=True)
         art.save(build/f"{mode}.bmp")
+        for phase, text in enumerate(STATUSES, 1):
+            status = render_status(mode, text, args.font)
+            status.save(ROOT/f"assets/splash-phase-{mode}-{phase}.png", optimize=True)
+            status.save(build/f"{mode}-{phase}.bmp")
 
 if __name__ == "__main__":
     main()

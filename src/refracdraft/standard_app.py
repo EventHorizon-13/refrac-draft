@@ -382,11 +382,17 @@ def main() -> None:
     app.setApplicationName("RefracDraft Standard")
     from refracdraft.ui.splash import startup_card
     dismiss_splash = startup_card(app) if not smoke else (lambda: None)
+    def startup_phase(number):
+        if not smoke:
+            dismiss_splash.phase(number)
+    startup_phase(1)
 
     from PySide6.QtTest import QTest
     from refracdraft.app import _check_rules, _smoke_test
 
+    startup_phase(2)
     recovery = _check_rules("RefracDraft-Standard-smoke-error.txt" if smoke else None, before_dialog=dismiss_splash)
+    startup_phase(3)
 
     from refracdraft.domain.models import Project
     from refracdraft.exporters.pdf import _find_pdf_font
@@ -425,6 +431,7 @@ def main() -> None:
         font = QFont(app.font())
         font.setFamilies(families)
         app.setFont(font)
+    startup_phase(4)
     window = StandardWindow()
     if recovery:
         window.setWindowTitle(window.windowTitle() + " · 本次使用默认规则")
@@ -1675,6 +1682,7 @@ def main() -> None:
             )
             raise SystemExit(1)
         return
+    startup_phase(5)
     window.show()
     # Deliver pending paints before dismissing the one native window. No artificial delay.
     window.repaint()
