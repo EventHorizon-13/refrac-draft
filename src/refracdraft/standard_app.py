@@ -325,6 +325,26 @@ def _smoke_test_welded_output(window) -> None:
     if preview._highlighted_module != "W1":
         raise ValueError("退出全窗口预览后未恢复模块高亮")
 
+    # Erase previously saved values through the real parameter cells, then use the
+    # very same project and exporters the user gets from Preview / Export.
+    for row in (0, 1):
+        table.item(row, COLUMN_INDEX["bolt_exposure_mm"]).setText("")
+    QApplication.processEvents()
+    cleared = window._collect_project()
+    if any(a.bolt_exposure_mm is not None or a.bolt_length_mm is not None for a in cleared.anchors):
+        raise ValueError("清空螺栓外露后出图项目中仍有数值")
+    blank_drawing = DrawingGenerator(ReferenceLibrary(reference)).generate(cleared)
+    for page in blank_drawing.pages:
+        draw = page.modules[0].drawing
+        if not draw.board_view.anchor_symbols or any("外露" in x.text for x in draw.board_view.leaders):
+            raise ValueError("空外露时未保留锚固件本体或仍有外露引线")
+    with TemporaryDirectory(prefix="refracdraft-blank-weld-") as directory:
+        dxf = export_dxf(blank_drawing, Path(directory) / "blank.dxf", reference)
+        pdf_path = export_pdf(blank_drawing, Path(directory) / "blank.pdf", dxf_path=dxf)
+        with pymupdf.open(pdf_path) as pdf:
+            if len(pdf) != 2 or not all(page.get_drawings() for page in pdf):
+                raise ValueError("留空外露时无法导出两页矢量图")
+
 
 def main() -> None:
     from multiprocessing import freeze_support
@@ -332,20 +352,6 @@ def main() -> None:
 
     freeze_support()
     smoke = "--smoke-test" in sys.argv
-    pyi_splash = None
-    try:
-        import pyi_splash as _pyi_splash
-        pyi_splash = _pyi_splash
-    except ImportError:
-        pass
-    if pyi_splash is not None and (
-        smoke or (len(sys.argv) > 1 and sys.argv[1] == "--apply-update")
-    ):
-        try:
-            pyi_splash.close()
-        except Exception:
-            pass
-        pyi_splash = None
     if len(sys.argv) == 5 and sys.argv[1] == "--apply-update":
         from refracdraft.updater import apply_update
         try:
@@ -360,7 +366,7 @@ def main() -> None:
         from refracdraft.updater import cleanup_update
         Thread(target=cleanup_update, args=tuple(sys.argv[2:]), daemon=True).start()
         sys.argv = sys.argv[:1]
-    from PySide6.QtCore import QEvent, QEventLoop, QPoint, QPointF, QRect, QTimer, Qt
+    from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt
     from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QInputMethodEvent, QKeyEvent, QMouseEvent, QPainter, QPalette, QPixmap, QWheelEvent
     from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QStyle, QStyleOptionViewItem, QWidget
 
@@ -370,33 +376,13 @@ def main() -> None:
     app = QApplication([sys.argv[0]] if smoke else sys.argv)
     app.setOrganizationName("EventHorizon")
     app.setApplicationName("RefracDraft Standard")
-    splash = None
-    if not smoke:
-        try:
-            from refracdraft.release import app_version
-            from refracdraft.ui.splash import StartupSplash
-            splash = StartupSplash(app_version())
-            splash.start()
-            app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
-        except Exception as exc:
-            print(f"Startup splash unavailable: {exc}", file=sys.stderr)
-            if splash is not None:
-                try:
-                    splash.close()
-                except Exception:
-                    pass
-            splash = None
-        if pyi_splash is not None:
-            try:
-                pyi_splash.close()
-            except Exception:
-                pass
-            pyi_splash = None
+    from refracdraft.ui.splash import startup_card
+    dismiss_splash = startup_card(app) if not smoke else (lambda: None)
 
     from PySide6.QtTest import QTest
     from refracdraft.app import _check_rules, _smoke_test
 
-    recovery = _check_rules("RefracDraft-Standard-smoke-error.txt" if smoke else None)
+    recovery = _check_rules("RefracDraft-Standard-smoke-error.txt" if smoke else None, before_dialog=dismiss_splash)
 
     from refracdraft.domain.models import Project
     from refracdraft.exporters.pdf import _find_pdf_font
@@ -435,13 +421,7 @@ def main() -> None:
         font = QFont(app.font())
         font.setFamilies(families)
         app.setFont(font)
-    if splash is not None:
-        splash.set_status("正在加载界面…")
-        app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
     window = StandardWindow()
-    if splash is not None:
-        splash.set_status("正在准备预览…")
-        app.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
     if recovery:
         window.setWindowTitle(window.windowTitle() + " · 本次使用默认规则")
         window._append_log("规则文件无效，本次使用默认规则。原文件保留，请修复并重启后复核图纸。", error=True)
@@ -1692,9 +1672,10 @@ def main() -> None:
             raise SystemExit(1)
         return
     window.show()
-    if splash is not None:
-        splash.finish()
-        splash = None
+    # Deliver pending paints before dismissing the one native window. No artificial delay.
+    window.repaint()
+    app.processEvents()
+    dismiss_splash()
     sys.exit(app.exec())
 
 

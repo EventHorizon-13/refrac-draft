@@ -1,45 +1,68 @@
-"""Prepare the PyInstaller boot splash for the Standard Windows build."""
+"""Render both faces of the Standard splash at build time, not on the launch path."""
 from pathlib import Path
 import tomllib
 
 from PIL import Image, ImageDraw, ImageFont
 
-
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ROOT / "assets"
-WIDTH, HEIGHT = 440, 220
+SIZE = (480, 208)
+S = 2  # crisp up through 200% Windows display scaling
 
 
-def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    path = ASSETS / "fonts" / "SourceHanSansSC-Regular.otf"
-    if path.is_file():
-        return ImageFont.truetype(str(path), size)
-    return ImageFont.load_default()
+def render(mode, version, font_path):
+    dark = mode == "dark"
+    paper, ink, muted, accent, edge, grid, wire = (
+        ("#192330", "#f1f5fb", "#a7b7ca", "#81bdff", "#344556", "#273747", "#52789b")
+        if dark else ("#f5f8fc", "#192c41", "#536a82", "#266aa6", "#cad7e3", "#dfebf4", "#8eaac3")
+    )
+    im = Image.new("RGB", (SIZE[0]*S, SIZE[1]*S), paper)
+    d = ImageDraw.Draw(im)
+    def line(pts, color, w=1):
+        d.line([(round(x*S), round(y*S)) for x,y in pts], fill=color, width=round(w*S))
+    def txt(x,y,text,px,fill):
+        font = ImageFont.truetype(str(font_path), px*S)
+        d.text((x*S,y*S),text,fill=fill,font=font,anchor="lt")
+    # A quiet drafting field: an axonometric folded module with a dimension line.
+    for x in range(304,467,14):
+        for y in range(22,161,14):
+            d.point((x*S,y*S), fill=grid)
+    a,b,c,e = (311,73),(389,34),(449,66),(371,105)
+    def down(p,dy): return p[0],p[1]+dy
+    for dy in (0,8,16,24,32):
+        line([down(a,dy),down(e,dy),down(c,dy)],wire)
+    line([a,b,c,e,a],wire)
+    line([a,down(a,32)],wire); line([e,down(e,32)],wire); line([c,down(c,32)],wire)
+    line([(375,150),(453,111)],grid)
+    for x,y in ((375,150),(453,111)): line([(x-2,y-3),(x+2,y+3)],wire)
+    # Brand mark and label are aligned on one baseline block.
+    with Image.open(ROOT/"assets/RefracDraft-standard.webp") as icon:
+        icon=icon.convert("RGBA").resize((36*S,36*S),Image.Resampling.LANCZOS)
+        im.paste(icon,(26*S,23*S),icon)
+    txt(72,27,"RefracDraft",14,ink); txt(73,47,"STANDARD",8,muted)
+    txt(28,83,"模块加工图生成器",27,ink)
+    txt(30,129,"二维加工图工作台",13,muted)
+    line([(28,164),(452,164)],edge)
+    line([(28,164),(60,164)],accent,2)
+    d.ellipse((29*S,184*S,34*S,189*S),fill=accent)
+    txt(43,179,"正在启动",12,muted)
+    font=ImageFont.truetype(str(font_path),12*S)
+    d.text((452*S,179*S),"v"+version,fill=muted,font=font,anchor="rt")
+    d.rounded_rectangle((0,0,im.width-1,im.height-1),radius=12*S,outline=edge,width=S)
+    return im
 
 
-def main() -> Path:
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
-    image = Image.new("RGB", (WIDTH, HEIGHT), "#1e1f22")
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((0, 0, WIDTH - 1, HEIGHT - 1), radius=12, outline="#3a3d42", width=1)
-
-    icon_path = ASSETS / "RefracDraft.ico"
-    if icon_path.is_file():
-        with Image.open(icon_path) as source:
-            icon = source.convert("RGBA").resize((88, 88), Image.Resampling.LANCZOS)
-        image.paste(icon, (28, 42), icon)
-
-    draw.text((134, 46), "模块加工图生成器", fill="#f3f4f6", font=_font(24))
-    draw.text((134, 84), f"RefracDraft Standard  v{version}", fill="#9ca3af", font=_font(13))
-    draw.text((134, 122), "正在启动…", fill="#d1d5db", font=_font(14))
-
-    track = (28, HEIGHT - 34, WIDTH - 28, HEIGHT - 30)
-    draw.rounded_rectangle(track, radius=2, fill="#303338")
-    draw.rounded_rectangle((50, track[1], 176, track[3]), radius=2, fill="#3b82f6")
-    target = ASSETS / "RefracDraft-splash.png"
-    image.save(target, format="PNG", optimize=True)
-    return target
-
+def main():
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--font",type=Path,default=ROOT/"assets/fonts/SourceHanSansSC-Regular.otf")
+    args=parser.parse_args()
+    version=tomllib.loads((ROOT/"pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    build=ROOT/"build/splash"
+    build.mkdir(parents=True,exist_ok=True)
+    for mode in ("light","dark"):
+        art=render(mode,version,args.font)
+        art.save(ROOT/f"assets/splash-{mode}.png",optimize=True)
+        art.save(build/f"{mode}.bmp")
 
 if __name__ == "__main__":
-    print(main())
+    main()

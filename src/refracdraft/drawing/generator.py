@@ -512,10 +512,8 @@ class DrawingGenerator:
         }.get(anchor.anchor_type, anchor.anchor_type)
         bolt = None
         embedded = 0.0
+        exposure = anchor.bolt_exposure_mm
         if welded:
-            exposure = anchor.bolt_exposure_mm
-            if exposure is None:
-                raise ValueError(f"{module.module_id}: 请填写焊接锚固件的螺栓外露长度")
             if anchor.anchor_type == AnchorType.WELDED_DIAMOND:
                 if anchor.embedment_depth_mm is None:
                     raise ValueError(f"{module.module_id}: 请填写焊接菱形的嵌入深度")
@@ -857,9 +855,9 @@ class DrawingGenerator:
                     self.reference_library, anchor, left + mounting_x, (bottom + top) / 2, exposure, embedded,
                 )
                 left_size = side_view.dimensions[1]
-                tip = left + mounting_x - exposure
+                tip = left + mounting_x - exposure if exposure is not None else None
                 side_dimensions = side_view.dimensions
-                if tip <= left_size.line_position + 10:
+                if tip is not None and tip <= left_size.line_position + 10:
                     side_dimensions = (side_dimensions[0], replace(left_size, offset=left - tip + 18), *side_dimensions[2:])
                 side_view = replace(
                     side_view, dimensions=side_dimensions, anchor_symbols=side_symbol.polylines,
@@ -903,7 +901,7 @@ class DrawingGenerator:
         ]
         board_dims.extend(profile_dimensions)
         leaders = tuple(cut_notes)
-        if bolt is not None and positions:
+        if bolt is not None and exposure is not None and positions:
             x, y = max(positions, key=lambda point: (point[1], -point[0]))
             shank_y = y + min(exposure / 2, 16.0)
             text = welded_remark(anchor.anchor_type, exposure, embedded, anchor.thread_spec, module.module_id,
@@ -915,13 +913,14 @@ class DrawingGenerator:
             # away from the central cutting and chain dimension labels.
             x, y = min(positions)
             seam = (x, y)
-            tip = (x, y + exposure)
             base = (x, y - embedded)
-            board_dims.extend((
-                Dimension(seam, tip, f"{exposure:g}", "vertical", 54),
-                Dimension(base, seam, f"{embedded:g}", "vertical", 54),
-                Dimension(base, tip, f"{anchor.bolt_length_mm:g}", "vertical", 144),
-            ))
+            board_dims.append(Dimension(base, seam, f"{embedded:g}", "vertical", 54))
+            if exposure is not None:
+                tip = (x, y + exposure)
+                board_dims.extend((
+                    Dimension(seam, tip, f"{exposure:g}", "vertical", 54),
+                    Dimension(base, tip, f"{anchor.bolt_length_mm:g}", "vertical", 144),
+                ))
         if anchor.dimension_horizontal and positions:
             ordered = sorted(positions)
             top = module.board_face_height_mm
@@ -935,11 +934,11 @@ class DrawingGenerator:
             left, right = _anchor_chain_endpoints(
                 anchor_outline, (ordered[0][0], mounts[ordered[0][0]]), (ordered[-1][0], mounts[ordered[-1][0]]),
             )
-            if bolt is not None:
+            if bolt is not None and exposure is not None:
                 cut_dim_top = max(cut_dim_top, max(y + exposure for _, y in ordered))
                 chain_offset = max(chain_offset, cut_dim_top - top + 28)
-            stations = ((x, y + (exposure if bolt is not None else 0)) for x, y in ordered)
-            if bolt is None:
+                stations = ((x, y + exposure) for x, y in ordered)
+            else:
                 stations = ((x, mounts[x]) for x, _ in ordered)
             chain = [left, *stations, right]
             for start, end in zip(chain, chain[1:]):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 
 
-def _check_rules(smoke_error: str | None = None) -> bool:
+def _check_rules(smoke_error: str | None = None, *, before_dialog=None) -> bool:
     """Resolve bad configuration before any rule-dependent modules are imported."""
     from pathlib import Path
     from PySide6.QtCore import QUrl
@@ -26,6 +26,8 @@ def _check_rules(smoke_error: str | None = None) -> bool:
                 Path(smoke_error).write_text(str(exc), encoding="utf-8")
                 raise SystemExit(1) from exc
 
+            if before_dialog is not None:
+                before_dialog()
             dialog = QMessageBox()
             dialog.setIcon(QMessageBox.Icon.Warning)
             dialog.setWindowTitle("规则配置有误")

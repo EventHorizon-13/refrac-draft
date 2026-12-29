@@ -297,3 +297,36 @@ def test_welded_diamond_depth_and_remark_are_independent_of_anchor_length(tmp_pa
     incomplete = project.model_copy(update={"anchors": [legacy]})
     with pytest.raises(ValueError, match="填写焊接菱形的嵌入深度"):
         generator.generate(incomplete)
+
+@pytest.mark.parametrize("kind,embedded", [("焊接M型", 0), ("焊接菱形", 65)])
+def test_blank_weld_exposure_survives_save_export_and_retains_body(tmp_path, kind, embedded):
+    from refracdraft.reference.library import ReferenceLibrary
+
+    values = {**DEFAULT_ROW, "length_mm": "600", "thickness_mm": "300", "anchor_enabled": True,
+              "anchor_type": kind, "anchor_length_mm": "220", "anchor_position_mm": "150",
+              "embedment_depth_mm": str(embedded) if embedded else "", "bolt_exposure_mm": "",
+              "source_note": "自动", "taper_enabled": True, "taper_type": "正常敲",
+              "big_head_mm": "300", "small_head_mm": "220"}
+    module, board, anchor = build_standard_row(values)
+    project = Project(modules=[module], boards=[board], anchors=[anchor], standard_link_version=2)
+    assert row_values_from_models(module, board, anchor)["bolt_exposure_mm"] == ""
+    path = tmp_path / "empty.xlsx"
+    export_standard_excel(project, path)
+    for restored in (project, Project.model_validate_json(project.model_dump_json()), import_project_xlsx(path)):
+        assert restored.anchors[0].bolt_exposure_mm is None
+        assert restored.anchors[0].bolt_length_mm is None
+        drawing = DrawingGenerator(ReferenceLibrary("references/示例.dxf")).generate(restored)
+        data = drawing.pages[0].modules[0].drawing
+        assert data.board_view.anchor_symbols and data.side_view.anchor_symbols and data.front_view.anchor_symbols
+        assert max(p.bounds[3] for p in data.board_view.anchor_symbols) <= 300
+        assert min(p.bounds[0] for p in data.side_view.anchor_symbols) >= 0
+        assert not any("外露" in leader.text for leader in data.board_view.leaders)
+        assert not any("外露" in note or "螺栓长度" in note for note in data.details)
+        if embedded:
+            assert any(dim.label == "65" for dim in data.board_view.dimensions)
+    msp = ezdxf.readfile(export_dxf(drawing, tmp_path / "blank.dxf")).modelspace()
+    assert not any("外露" in text.dxf.text for text in msp.query("TEXT"))
+    if embedded:
+        assert any(dim.dxf.text == "65" for dim in msp.query("DIMENSION"))
+    with pytest.raises(ValueError):
+        build_standard_row({**values, "bolt_exposure_mm": "-1"})

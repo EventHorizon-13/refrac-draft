@@ -23,6 +23,7 @@ from refracdraft.release import RELEASES_API, RELEASES_URL, app_version
 MAX_PACKAGE = 600 * 1024 * 1024
 MAX_UNPACKED = 2 * 1024 * 1024 * 1024
 EXE = "RefracDraft-Standard.exe"
+ENGINE = "RefracDraft-Engine.exe"
 ROOT_NAME = "RefracDraft-Standard"
 UPDATE_PREFIX = "RefracDraft-Update-"
 CHUNK = 256 * 1024
@@ -342,7 +343,7 @@ def _spawn(exe, args, cwd):
 
 
 def can_install():
-    return sys.platform == "win32" and getattr(sys, "frozen", False) and Path(sys.executable).name == EXE
+    return sys.platform == "win32" and getattr(sys, "frozen", False) and Path(sys.executable).name in {EXE, ENGINE}
 
 
 def start_installer(stage):
@@ -407,7 +408,7 @@ def install_files(stage, target, launch):
 
 def apply_update(pid, target, stage):
     stage, target = Path(stage).resolve(), Path(target).resolve()
-    if (Path(sys.executable).resolve() != stage / EXE or stage.name != "package"
+    if (Path(sys.executable).resolve() not in {stage / EXE, stage / ENGINE} or stage.name != "package"
         or not stage.parent.name.startswith(UPDATE_PREFIX)
         or not (target / EXE).is_file() or target.is_relative_to(stage.parent)):
         raise ValueError("更新参数异常")

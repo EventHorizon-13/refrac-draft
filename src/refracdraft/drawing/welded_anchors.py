@@ -103,7 +103,7 @@ def _welded_straight_parts(exposure: float, embedded: float, diameter: float) ->
 
 
 def welded_bolt_symbol(
-    reference: ReferenceLibrary, anchor: AnchorParameters, exposure: float, embedded: float,
+    reference: ReferenceLibrary, anchor: AnchorParameters, exposure: float | None, embedded: float,
 ) -> SymbolGeometry:
     """Place the selected welded bolt form while keeping the anchor body independent."""
     foot_y = -embedded
@@ -113,6 +113,10 @@ def welded_bolt_symbol(
         shoe_top = max(line.bounds[3] for line in shoe)
         parts.extend(line.transformed(ty=foot_y - shoe_top) for line in shoe)
 
+    if exposure is None:
+        # The actual shaft length is unknown, not zero. Keep only known body geometry.
+        return SymbolGeometry(tuple(parts), (7,) * len(parts), (13,) * len(parts),
+                              ("CONTINUOUS",) * len(parts))
     if anchor.bolt_type == BoltType.HEX:
         parts.extend(_welded_hex_parts(reference, anchor, exposure, embedded))
     elif anchor.bolt_type == BoltType.STRAIGHT:
@@ -131,7 +135,7 @@ def welded_bolt_symbol(
 
 def welded_side_symbol(
     reference: ReferenceLibrary, anchor: AnchorParameters, mounting_x: float, center_y: float,
-    exposure: float, embedded: float,
+    exposure: float | None, embedded: float,
 ) -> SymbolGeometry:
     """Project the anchor body and the independently selected bolt form."""
     shape = AnchorType.DIAMOND if anchor.anchor_type == AnchorType.WELDED_DIAMOND else AnchorType.M_SHAPE
@@ -145,6 +149,8 @@ def welded_side_symbol(
         sy=scale_y, tx=joint - start, ty=center_y - (bottom + top) / 2 * scale_y,
     ) for line in body.polylines)
 
+    if exposure is None:
+        return SymbolGeometry(body_lines, body.colors, body.lineweights, body.linetypes)
     diameter = _bolt_diameter(anchor)
     tip = mounting_x - exposure
     shank = rectangle(exposure + embedded, diameter).transformed(tx=tip, ty=center_y - diameter / 2)
